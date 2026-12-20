@@ -8,6 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.core.database.dao.ActionDao
 import com.example.core.database.dao.ChatDao
+import com.example.core.database.dao.FocusSessionDao
 import com.example.core.database.dao.Max2Dao
 import com.example.core.database.dao.MemoryEngineDao
 import com.example.core.database.dao.NoteDao
@@ -18,6 +19,7 @@ import com.example.core.database.entities.ChatMessageEntity
 import com.example.core.database.entities.ChatThreadEntity
 import com.example.core.database.entities.ClientRecordEntity
 import com.example.core.database.entities.CompletionHistoryEntity
+import com.example.core.database.entities.FocusSessionEntity
 import com.example.core.database.entities.IsolatedMemoryEntity
 import com.example.core.database.entities.MemoryItemEntity
 import com.example.core.database.entities.MemoryRevisionEntity
@@ -52,8 +54,9 @@ import com.example.core.database.entities.StudyItemEntity
         MemoryRevisionEntity::class,
         ProfilePreferenceEntity::class,
         ProfileMemoryFtsEntity::class,
+        FocusSessionEntity::class,
     ],
-    version = 5,
+    version = 7,
     exportSchema = false,
 )
 abstract class MaxDatabase : RoomDatabase() {
@@ -62,6 +65,7 @@ abstract class MaxDatabase : RoomDatabase() {
     abstract fun max2Dao(): Max2Dao
     abstract fun chatDao(): ChatDao
     abstract fun memoryEngineDao(): MemoryEngineDao
+    abstract fun focusSessionDao(): FocusSessionDao
 
     companion object {
         private const val DB_NAME = "max_app_v1.db"
@@ -335,6 +339,34 @@ abstract class MaxDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `focus_sessions` (
+                        `id` TEXT NOT NULL PRIMARY KEY,
+                        `title` TEXT NOT NULL,
+                        `linked_type` TEXT NOT NULL,
+                        `linked_id` TEXT,
+                        `workspace_mode` TEXT NOT NULL,
+                        `duration_minutes` INTEGER NOT NULL,
+                        `actual_seconds` INTEGER NOT NULL,
+                        `was_completed` INTEGER NOT NULL,
+                        `completed_at_ms` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_focus_sessions_completed_at_ms` ON `focus_sessions` (`completed_at_ms`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_focus_sessions_linked_type_linked_id` ON `focus_sessions` (`linked_type`, `linked_id`)")
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `action_items` ADD COLUMN `subtasks_json` TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
+
         @Volatile
         private var INSTANCE: MaxDatabase? = null
 
@@ -345,7 +377,14 @@ abstract class MaxDatabase : RoomDatabase() {
                     MaxDatabase::class.java,
                     DB_NAME,
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                    )
                     .build()
                     .also { INSTANCE = it }
             }

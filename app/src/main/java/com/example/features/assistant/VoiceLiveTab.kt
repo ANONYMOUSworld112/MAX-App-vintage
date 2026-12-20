@@ -63,6 +63,7 @@ fun VoiceLiveTab(
     onStartVoice: () -> Unit,
     onStopVoice: () -> Unit,
     onSendText: (String) -> Unit,
+    onOpenSavedNote: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -205,6 +206,73 @@ fun VoiceLiveTab(
                     Text("Start live voice")
                 }
             }
+        }
+
+        if (state.isSavingSummary) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CircularProgressIndicator(
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "Saving transcript & generating summary in Vault…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        if (!state.isSavingSummary && !state.lastSavedNoteId.isNullOrBlank()) {
+            MaxCard(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .testTag("voice_saved_summary_card"),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                onClick = { onOpenSavedNote(state.lastSavedNoteId) },
+            ) {
+                Text(
+                    text = "SAVED TO VAULT · SUMMARY",
+                    style = MaxMonoLabel,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = state.lastSavedTitle ?: "Live Voice Session",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (!state.lastSavedSummary.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = state.lastSavedSummary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                androidx.compose.material3.TextButton(
+                    onClick = { onOpenSavedNote(state.lastSavedNoteId) },
+                    modifier = Modifier.testTag("voice_open_saved_note_button"),
+                ) {
+                    Text("View full transcript & summary")
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
         }
 
         state.error?.let { err ->

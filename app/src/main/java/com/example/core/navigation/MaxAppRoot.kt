@@ -25,14 +25,13 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
+import com.example.core.design.MaxNavItem
+import com.example.core.design.MaxNavigationBar
+import com.example.core.design.MaxNavigationRail
+import com.example.ui.theme.MaxColorPalette
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,7 +61,9 @@ import com.example.features.assistant.AssistantViewModel
 import com.example.features.assistant.FlashcardDeckDialog
 import com.example.features.assistant.MaxHubViewModel
 import com.example.features.calendar.CalendarScreen
+import com.example.data.repository.FocusRepository
 import com.example.features.capture.QuickCaptureActivity
+import com.example.features.focus.FocusScreen
 import com.example.features.home.HomeScreen
 import com.example.features.memory.MemoryManagementScreen
 import com.example.features.memory.MemoryManagementViewModel
@@ -72,6 +73,7 @@ import com.example.features.note_details.NoteDetailScreen
 import com.example.features.note_details.NoteSaveMemoryDialog
 import com.example.features.note_details.NoteStudyReviewDialog
 import com.example.features.onboarding.OnboardingScreen
+import com.example.features.settings.AppearanceScreen
 import com.example.features.settings.SettingsScreen
 import com.example.features.vault.VaultScreen
 import com.example.services.briefing.DailyBriefingScheduler
@@ -87,21 +89,16 @@ const val ROUTE_ASSISTANT = "assistant"
 const val ROUTE_ACTIONS = "actions"
 const val ROUTE_CALENDAR = "calendar"
 const val ROUTE_SETTINGS = "settings"
+const val ROUTE_APPEARANCE = "appearance"
 const val ROUTE_MEMORY = "memory"
-
-private data class NavDestination(
-    val route: String,
-    val label: String,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector,
-)
+const val ROUTE_FOCUS = "focus"
 
 private val TopDestinations = listOf(
-    NavDestination(ROUTE_HOME, "Home", Icons.Rounded.Home, Icons.Outlined.Home),
-    NavDestination(ROUTE_VAULT, "Vault", Icons.Rounded.FolderOpen, Icons.Outlined.FolderOpen),
-    NavDestination(ROUTE_ASSISTANT, "AI", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
-    NavDestination(ROUTE_ACTIONS, "Actions", Icons.Rounded.CheckCircle, Icons.Outlined.CheckCircle),
-    NavDestination(ROUTE_CALENDAR, "Calendar", Icons.Rounded.CalendarMonth, Icons.Outlined.CalendarMonth),
+    MaxNavItem(ROUTE_HOME, "Home", Icons.Rounded.Home, Icons.Outlined.Home, "nav_$ROUTE_HOME"),
+    MaxNavItem(ROUTE_VAULT, "Vault", Icons.Rounded.FolderOpen, Icons.Outlined.FolderOpen, "nav_$ROUTE_VAULT"),
+    MaxNavItem(ROUTE_ASSISTANT, "AI", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_$ROUTE_ASSISTANT"),
+    MaxNavItem(ROUTE_ACTIONS, "Actions", Icons.Rounded.CheckCircle, Icons.Outlined.CheckCircle, "nav_$ROUTE_ACTIONS"),
+    MaxNavItem(ROUTE_CALENDAR, "Calendar", Icons.Rounded.CalendarMonth, Icons.Outlined.CalendarMonth, "nav_$ROUTE_CALENDAR"),
 )
 
 @OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -121,6 +118,10 @@ fun MaxAppRoot(
 
     if (!prefs.onboardingCompleted) {
         OnboardingScreen(
+            selectedPaletteId = prefs.themePaletteId,
+            onSelectPalette = { paletteId ->
+                scope.launch { container.preferencesRepository.setThemePaletteId(paletteId) }
+            },
             onComplete = { ageConfirmed, aiEnabled, oemDone ->
                 scope.launch {
                     container.preferencesRepository.completeOnboarding(ageConfirmed, aiEnabled, oemDone)
@@ -135,6 +136,8 @@ fun MaxAppRoot(
     var openedStartMs by remember { mutableStateOf(0L) }
     var openedEndMs by remember { mutableStateOf<Long?>(null) }
     var preLinkedActionNoteId by remember { mutableStateOf<String?>(null) }
+    var focusPreselectLinkType by remember { mutableStateOf<String?>(null) }
+    var focusPreselectLinkId by remember { mutableStateOf<String?>(null) }
     var alarmHealth by remember { mutableStateOf(AlarmHealthMonitor.inspect(context)) }
     val assistantViewModel: AssistantViewModel = viewModel(
         factory = AssistantViewModel.factory(
@@ -171,7 +174,19 @@ fun MaxAppRoot(
 
     LaunchedEffect(deepLinkNoteId, initialNavTarget) {
         when (initialNavTarget) {
-            "actions" -> currentRoute = ROUTE_ACTIONS
+            "actions" -> {
+                currentRoute = ROUTE_ACTIONS
+                onConsumeDeepLink()
+            }
+            MaxConstants.NAV_TARGET_ASSISTANT -> {
+                assistantInitialMode = 0
+                currentRoute = ROUTE_ASSISTANT
+                onConsumeDeepLink()
+            }
+            MaxConstants.NAV_TARGET_FOCUS -> {
+                currentRoute = ROUTE_FOCUS
+                onConsumeDeepLink()
+            }
             "add_reminder_for_note" -> {
                 if (!deepLinkNoteId.isNullOrBlank()) {
                     currentRoute = ROUTE_ACTIONS
@@ -221,6 +236,24 @@ fun MaxAppRoot(
     val completedTodayCount by remember(startToday, endToday) {
         container.actionRepository.observeCompletedCountInRange(startToday, endToday)
     }.collectAsStateWithLifecycle(initialValue = 0)
+    val recentFocusSessions by remember {
+        container.focusRepository.observeRecentSessions(50)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val weekFocusSessions by remember {
+        container.focusRepository.observeSessionsLast7Days()
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val sevenDaysStartMs = remember(startToday) { startToday - 6L * 86_400_000L }
+    val weeklyStats = remember(weekFocusSessions, actions, allStudyItems, sevenDaysStartMs, prefs.dailyFocusGoalMinutes) {
+        val completedThisWeek = actions.count { it.isCompleted && (it.completedAtMs ?: 0L) >= sevenDaysStartMs }
+        val reviewsThisWeek = allStudyItems.count { (it.lastReviewedAtMs ?: 0L) >= sevenDaysStartMs }
+        FocusRepository.computeWeeklyStats(
+            sessions = weekFocusSessions,
+            tasksCompletedThisWeek = completedThisWeek,
+            studyReviewsThisWeek = reviewsThisWeek,
+            dailyGoalMinutes = prefs.dailyFocusGoalMinutes,
+        )
+    }
 
     fun launchQuickCapture() {
         context.startActivity(
@@ -438,7 +471,12 @@ fun MaxAppRoot(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             contentWindowInsets = WindowInsets.safeDrawing,
             floatingActionButton = {
-                if (currentRoute != ROUTE_SETTINGS && currentRoute != ROUTE_ASSISTANT && currentRoute != ROUTE_MEMORY) {
+                if (currentRoute != ROUTE_SETTINGS &&
+                    currentRoute != ROUTE_APPEARANCE &&
+                    currentRoute != ROUTE_ASSISTANT &&
+                    currentRoute != ROUTE_MEMORY &&
+                    currentRoute != ROUTE_FOCUS
+                ) {
                     FloatingActionButton(
                         onClick = { launchQuickCapture() },
                         containerColor = MaterialTheme.colorScheme.primary,
@@ -450,27 +488,13 @@ fun MaxAppRoot(
                 }
             },
             bottomBar = {
-                if (!isExpanded) {
-                    NavigationBar(
-                        windowInsets = WindowInsets.navigationBars,
-                        containerColor = MaterialTheme.colorScheme.surface,
-                    ) {
-                        TopDestinations.forEach { dest ->
-                            val selected = currentRoute == dest.route
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { currentRoute = dest.route },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = dest.label,
-                                    )
-                                },
-                                label = { Text(dest.label) },
-                                modifier = Modifier.testTag("nav_${dest.route}"),
-                            )
-                        }
-                    }
+                if (!isExpanded && currentRoute != ROUTE_APPEARANCE && currentRoute != ROUTE_FOCUS) {
+                    MaxNavigationBar(
+                        items = TopDestinations,
+                        selectedRoute = currentRoute,
+                        onSelect = { currentRoute = it },
+                        modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars),
+                    )
                 }
             },
         ) { innerPadding ->
@@ -479,24 +503,12 @@ fun MaxAppRoot(
                     .fillMaxSize()
                     .padding(innerPadding),
             ) {
-                if (isExpanded) {
-                    NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
-                        TopDestinations.forEach { dest ->
-                            val selected = currentRoute == dest.route
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { currentRoute = dest.route },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = dest.label,
-                                    )
-                                },
-                                label = { Text(dest.label) },
-                                modifier = Modifier.testTag("rail_${dest.route}"),
-                            )
-                        }
-                    }
+                if (isExpanded && currentRoute != ROUTE_APPEARANCE && currentRoute != ROUTE_FOCUS) {
+                    MaxNavigationRail(
+                        items = TopDestinations,
+                        selectedRoute = currentRoute,
+                        onSelect = { currentRoute = it },
+                    )
                 }
 
                 Box(modifier = Modifier.weight(1f)) {
@@ -513,6 +525,12 @@ fun MaxAppRoot(
                             openClientsCount = allClients.count { it.status != "CLOSED" },
                             briefingText = hubUiState.briefingText,
                             isBriefingLoading = hubUiState.isLoading,
+                            weeklyStats = weeklyStats,
+                            onOpenFocus = {
+                                focusPreselectLinkType = null
+                                focusPreselectLinkId = null
+                                currentRoute = ROUTE_FOCUS
+                            },
                             onSelectWorkspace = { mode ->
                                 scope.launch { container.preferencesRepository.setActiveWorkspace(mode) }
                             },
@@ -557,6 +575,38 @@ fun MaxAppRoot(
                             onDeletePermanently = { n -> scope.launch { container.noteRepository.deleteNotePermanently(n.id) } },
                             onRetryAi = { n -> container.noteRepository.enqueueAiProcessing(n.id, forceRegenerate = false) },
                             onQuickCapture = { launchQuickCapture() },
+                            onBatchPin = { selected, pin ->
+                                scope.launch {
+                                    selected.forEach { container.noteRepository.setPinned(it.id, pin) }
+                                    val label = if (pin) "Pinned" else "Unpinned"
+                                    snackbarHostState.showSnackbar("$label ${selected.size} note${if (selected.size == 1) "" else "s"}")
+                                }
+                            },
+                            onBatchArchive = { selected, archive ->
+                                scope.launch {
+                                    selected.forEach { container.noteRepository.setArchived(it.id, archive) }
+                                    val label = if (archive) "Archived" else "Unarchived"
+                                    snackbarHostState.showSnackbar("$label ${selected.size} note${if (selected.size == 1) "" else "s"}")
+                                }
+                            },
+                            onBatchTrash = { selected ->
+                                scope.launch {
+                                    selected.forEach { container.noteRepository.moveToTrash(it.id) }
+                                    snackbarHostState.showSnackbar("Moved ${selected.size} note${if (selected.size == 1) "" else "s"} to Trash")
+                                }
+                            },
+                            onBatchRestore = { selected ->
+                                scope.launch {
+                                    selected.forEach { container.noteRepository.restoreFromTrash(it.id) }
+                                    snackbarHostState.showSnackbar("Restored ${selected.size} note${if (selected.size == 1) "" else "s"}")
+                                }
+                            },
+                            onBatchDeleteForever = { selected ->
+                                scope.launch {
+                                    selected.forEach { container.noteRepository.deleteNotePermanently(it.id) }
+                                    snackbarHostState.showSnackbar("Deleted ${selected.size} note${if (selected.size == 1) "" else "s"}")
+                                }
+                            },
                         )
 
                         ROUTE_ASSISTANT -> AssistantScreen(
@@ -608,7 +658,7 @@ fun MaxAppRoot(
                             ttsSpeechRate = prefs.ttsSpeechRate,
                             preLinkedNoteId = preLinkedActionNoteId,
                             onConsumePreLink = { preLinkedActionNoteId = null },
-                            onSaveAction = { id, type, title, notes, dueMs, repeat, priority, alarmGrade, challenge, srcId, srcTitle, alertMode, soundUri, soundTitle, spokenText ->
+                            onSaveAction = { id, type, title, notes, dueMs, repeat, priority, alarmGrade, challenge, srcId, srcTitle, alertMode, soundUri, soundTitle, spokenText, subtasks ->
                                 scope.launch {
                                     container.actionRepository.createOrUpdateAction(
                                         id = id,
@@ -626,11 +676,15 @@ fun MaxAppRoot(
                                         customSoundUri = soundUri,
                                         customSoundTitle = soundTitle,
                                         spokenText = spokenText,
+                                        subtasks = subtasks,
                                     )
                                 }
                             },
                             onToggleComplete = { item ->
                                 scope.launch { container.actionRepository.setCompleted(item.id, !item.isCompleted) }
+                            },
+                            onToggleSubtask = { actionId, subtaskId ->
+                                scope.launch { container.actionRepository.toggleSubtask(actionId, subtaskId) }
                             },
                             onDeleteAction = { item ->
                                 scope.launch { container.actionRepository.deleteAction(item.id) }
@@ -641,14 +695,31 @@ fun MaxAppRoot(
                                 openedEndMs = null
                             },
                             onOpenSettings = { currentRoute = ROUTE_SETTINGS },
+                            onStartFocus = { item ->
+                                focusPreselectLinkType = FocusRepository.LINK_TASK
+                                focusPreselectLinkId = item.id
+                                currentRoute = ROUTE_FOCUS
+                            },
                         )
 
                         ROUTE_CALENDAR -> CalendarScreen(
                             actions = actions,
                             studyItems = allStudyItems,
                             clients = allClients,
+                            focusSessions = recentFocusSessions,
                             onToggleComplete = { item ->
                                 scope.launch { container.actionRepository.setCompleted(item.id, !item.isCompleted) }
+                            },
+                            onQuickAddTask = { title, dueAtMs, isAlarmGrade ->
+                                scope.launch {
+                                    container.actionRepository.createOrUpdateAction(
+                                        type = if (isAlarmGrade) ActionType.REMINDER else ActionType.TASK,
+                                        title = title,
+                                        dueAtMs = dueAtMs,
+                                        isAlarmGrade = isAlarmGrade,
+                                    )
+                                    snackbarHostState.showSnackbar("Scheduled \"$title\"")
+                                }
                             },
                             onOpenSourceNote = { id ->
                                 openedNoteId = id
@@ -714,8 +785,36 @@ fun MaxAppRoot(
                                 scope.launch { container.alarmScheduler.scheduleTestAlarm(5) }
                             },
                             onRefreshHealth = { alarmHealth = AlarmHealthMonitor.inspect(context) },
+                            onOpenAppearance = { currentRoute = ROUTE_APPEARANCE },
                             onOpenMemoryManager = { currentRoute = ROUTE_MEMORY },
+                            onDailyFocusGoalChange = { mins ->
+                                scope.launch { container.preferencesRepository.setDailyFocusGoalMinutes(mins) }
+                            },
+                            onPomodoroEnabledChange = { enabled ->
+                                scope.launch { container.preferencesRepository.setPomodoroEnabled(enabled) }
+                            },
+                            onPomodoroBreakLengthsChange = { shortMin, longMin ->
+                                scope.launch { container.preferencesRepository.setPomodoroBreakLengths(shortMin, longMin) }
+                            },
+                            onBiometricAppLockChange = { enabled ->
+                                scope.launch { container.preferencesRepository.setBiometricAppLockEnabled(enabled) }
+                            },
                             onBack = { currentRoute = ROUTE_HOME },
+                        )
+
+                        ROUTE_APPEARANCE -> AppearanceScreen(
+                            currentThemeMode = prefs.themeMode,
+                            currentPaletteId = prefs.themePaletteId,
+                            onApply = { mode, paletteId ->
+                                val paletteName = MaxColorPalette.fromId(paletteId).displayName
+                                scope.launch {
+                                    container.preferencesRepository.setThemeMode(mode)
+                                    container.preferencesRepository.setThemePaletteId(paletteId)
+                                    snackbarHostState.showSnackbar("Applied $paletteName theme")
+                                }
+                                currentRoute = ROUTE_SETTINGS
+                            },
+                            onBack = { currentRoute = ROUTE_SETTINGS },
                         )
 
                         ROUTE_MEMORY -> {
@@ -743,6 +842,23 @@ fun MaxAppRoot(
                                 onBack = { currentRoute = ROUTE_HOME },
                             )
                         }
+
+                        ROUTE_FOCUS -> FocusScreen(
+                            stats = weeklyStats,
+                            recentSessions = recentFocusSessions,
+                            openTasks = actions.filter { !it.isCompleted },
+                            studyItems = allStudyItems,
+                            pomodoroEnabled = prefs.pomodoroEnabled,
+                            shortBreakMinutes = prefs.pomodoroShortBreakMinutes,
+                            longBreakMinutes = prefs.pomodoroLongBreakMinutes,
+                            preselectedLinkType = focusPreselectLinkType,
+                            preselectedLinkId = focusPreselectLinkId,
+                            onBack = {
+                                focusPreselectLinkType = null
+                                focusPreselectLinkId = null
+                                currentRoute = ROUTE_HOME
+                            },
+                        )
                     }
                 }
             }

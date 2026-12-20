@@ -58,12 +58,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import com.example.core.common.DeviceManufacturerHelper
 import com.example.core.design.MaxCard
+import com.example.ui.theme.MaxColorPalette
 import com.example.ui.theme.MaxMonoLabel
+import com.example.ui.theme.MaxThemeDefaults
 
 @Composable
 fun OnboardingScreen(
+    selectedPaletteId: String = MaxColorPalette.DEFAULT.id,
+    onSelectPalette: (String) -> Unit = {},
     onComplete: (ageConfirmed: Boolean, aiEnabled: Boolean, oemDone: Boolean) -> Unit,
 ) {
     val context = LocalContext.current
@@ -149,6 +155,8 @@ fun OnboardingScreen(
                         onAgeConfirmedChange = { ageConfirmed = it },
                         aiOptIn = aiOptIn,
                         onAiOptInChange = { aiOptIn = it },
+                        selectedPaletteId = selectedPaletteId,
+                        onSelectPalette = onSelectPalette,
                     )
                     1 -> PermissionsStep(
                         micGranted = micGranted,
@@ -242,7 +250,10 @@ private fun AgeAndPrivacyStep(
     onAgeConfirmedChange: (Boolean) -> Unit,
     aiOptIn: Boolean,
     onAiOptInChange: (Boolean) -> Unit,
+    selectedPaletteId: String,
+    onSelectPalette: (String) -> Unit,
 ) {
+    val activePalette = MaxColorPalette.fromId(selectedPaletteId)
     Text(
         text = "Say it once.\nHear it again.\nGet reminded until it's done.",
         style = MaterialTheme.typography.headlineLarge,
@@ -253,6 +264,60 @@ private fun AgeAndPrivacyStep(
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+
+    // Optional quick accent palette selector (defaults to Obsidian Blue)
+    MaxCard {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Accent theme",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = activePalette.displayName,
+                    style = MaxMonoLabel,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                listOf(
+                    MaxColorPalette.OBSIDIAN_BLUE,
+                    MaxColorPalette.GRAPHITE_VIOLET,
+                    MaxColorPalette.CARBON_EMERALD,
+                    MaxColorPalette.ONYX_AMBER,
+                    MaxColorPalette.PLATINUM_MONO,
+                ).forEach { palette ->
+                    val isSelected = palette.id == activePalette.id
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable { onSelectPalette(palette.id) }
+                            .testTag("onboarding_palette_${palette.id}"),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = palette.dark.primary,
+                            border = BorderStroke(
+                                width = if (isSelected) 2.5.dp else 1.dp,
+                                color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaxThemeDefaults.semanticColors.border,
+                            ),
+                            modifier = Modifier.size(30.dp),
+                        ) {}
+                    }
+                }
+            }
+        }
+    }
 
     MaxCard {
         Row(verticalAlignment = Alignment.Top) {

@@ -17,12 +17,16 @@ object MaxNotificationChannels {
     const val CHANNEL_PLAYBACK = "max_playback"
     const val CHANNEL_BRIEFING = "max_briefing"
     const val CHANNEL_BRIEFING_CUSTOM = "max_briefing_custom"
+    const val CHANNEL_FOCUS = "max_focus_timer"
+    const val CHANNEL_FOCUS_DONE = "max_focus_done"
 
     const val NOTIF_ID_RECORDING = 1001
     const val NOTIF_ID_SHORTCUT = 1002
     const val NOTIF_ID_PLAYBACK = 1003
     const val NOTIF_ID_SAVED = 1004
     const val NOTIF_ID_BRIEFING = 1005
+    const val NOTIF_ID_FOCUS = 1006
+    const val NOTIF_ID_FOCUS_DONE = 1007
 
     fun createAll(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -108,8 +112,32 @@ object MaxNotificationChannels {
             setSound(null, null)
         }
 
+        val focusTimer = NotificationChannel(
+            CHANNEL_FOCUS,
+            context.getString(R.string.notif_channel_focus),
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = context.getString(R.string.notif_channel_focus_desc)
+            setShowBadge(false)
+            setSound(null, null)
+        }
+
+        val focusDone = NotificationChannel(
+            CHANNEL_FOCUS_DONE,
+            context.getString(R.string.notif_channel_focus_done),
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = context.getString(R.string.notif_channel_focus_done_desc)
+            enableVibration(true)
+            setSound(null, null)
+        }
+
         manager.createNotificationChannels(
-            listOf(recording, shortcut, alarms, alarmsCustom, saved, playback, briefing, briefingCustom)
+            listOf(
+                recording, shortcut, alarms, alarmsCustom,
+                saved, playback, briefing, briefingCustom,
+                focusTimer, focusDone,
+            )
         )
     }
 }

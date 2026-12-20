@@ -48,10 +48,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.WorkOutline
 import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import com.example.core.database.entities.ClientRecordEntity
+import com.example.core.database.entities.FocusSessionEntity
 import com.example.core.database.entities.StudyItemEntity
 import com.example.domain.models.ActionItem
 import com.example.ui.theme.MaxMonoLabel
+import com.example.ui.theme.MaxThemeDefaults
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -61,7 +70,9 @@ fun CalendarScreen(
     actions: List<ActionItem>,
     studyItems: List<StudyItemEntity> = emptyList(),
     clients: List<ClientRecordEntity> = emptyList(),
+    focusSessions: List<FocusSessionEntity> = emptyList(),
     onToggleComplete: (ActionItem) -> Unit,
+    onQuickAddTask: (title: String, dueAtMs: Long, isAlarmGrade: Boolean) -> Unit = { _, _, _ -> },
     onOpenSourceNote: (String) -> Unit,
     onOpenStudyItem: (StudyItemEntity) -> Unit = {},
     onOpenFounderHub: () -> Unit = {},
@@ -70,7 +81,11 @@ fun CalendarScreen(
     val todayDay = remember { TimeFormatters.epochDay(System.currentTimeMillis()) }
     var selectedDay by remember { mutableStateOf(todayDay) }
     var monthOffset by remember { mutableStateOf(0) }
-    var filterIndex by remember { mutableStateOf(0) } // 0=All, 1=Tasks, 2=Study, 3=Clients
+    var filterIndex by remember { mutableStateOf(0) } // 0=All, 1=Tasks, 2=Study, 3=Clients, 4=Focus
+    var showQuickAddDialog by remember { mutableStateOf(false) }
+    var quickAddTitle by remember { mutableStateOf("") }
+    var quickAddHour by remember { mutableStateOf(9) }
+    var quickAddAlarm by remember { mutableStateOf(false) }
 
     val monthCalendar = remember(monthOffset) {
         Calendar.getInstance().apply {
@@ -100,6 +115,9 @@ fun CalendarScreen(
         clients.filter { it.status != "CLOSED" && it.followUpAtMs != null }
             .groupBy { TimeFormatters.epochDay(it.followUpAtMs!!) }
     }
+    val focusByDay = remember(focusSessions) {
+        focusSessions.groupBy { TimeFormatters.epochDay(it.completedAtMs) }
+    }
 
     val dayCells = remember(monthCalendar) {
         val cal = monthCalendar.clone() as Calendar
@@ -124,6 +142,9 @@ fun CalendarScreen(
     }
     val selectedClients = remember(clientsByDay, selectedDay, filterIndex) {
         if (filterIndex == 0 || filterIndex == 3) clientsByDay[selectedDay].orEmpty() else emptyList()
+    }
+    val selectedFocus = remember(focusByDay, selectedDay, filterIndex) {
+        if (filterIndex == 0 || filterIndex == 4) focusByDay[selectedDay].orEmpty() else emptyList()
     }
 
     Box(
@@ -151,7 +172,7 @@ fun CalendarScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "LOCAL v1.0",
+                        text = "${actions.count { it.dueAtMs != null } + studyItems.size + clients.count { it.followUpAtMs != null }} EVENTS",
                         style = MaxMonoLabel,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -211,6 +232,7 @@ fun CalendarScreen(
                                     val hasActions = !actionsByDay[epochDay].isNullOrEmpty()
                                     val hasStudy = !studyByDay[epochDay].isNullOrEmpty()
                                     val hasClients = !clientsByDay[epochDay].isNullOrEmpty()
+                                    val hasFocus = !focusByDay[epochDay].isNullOrEmpty()
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
@@ -221,7 +243,7 @@ fun CalendarScreen(
                                                 when {
                                                     isSelected -> MaterialTheme.colorScheme.primary
                                                     isToday -> MaterialTheme.colorScheme.primaryContainer
-                                                    else -> MaterialTheme.colorScheme.surface
+                                                    else -> MaterialTheme.colorScheme.surfaceContainerLow
                                                 }
                                             )
                                             .clickable { selectedDay = epochDay },
@@ -238,7 +260,7 @@ fun CalendarScreen(
                                                     else -> MaterialTheme.colorScheme.onSurface
                                                 },
                                             )
-                                            if (hasActions || hasStudy || hasClients) {
+                                            if (hasActions || hasStudy || hasClients || hasFocus) {
                                                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                                     if (hasActions) {
                                                         Box(
@@ -273,6 +295,17 @@ fun CalendarScreen(
                                                                 )
                                                         )
                                                     }
+                                                    if (hasFocus) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(5.dp)
+                                                                .background(
+                                                                    if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.6f)
+                                                                    else MaxThemeDefaults.semanticColors.success,
+                                                                    CircleShape,
+                                                                )
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -291,7 +324,7 @@ fun CalendarScreen(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    listOf("All", "Tasks", "Study", "Clients").forEachIndexed { idx, label ->
+                    listOf("All", "Tasks", "Study", "Clients", "Focus").forEachIndexed { idx, label ->
                         FilterChip(
                             selected = filterIndex == idx,
                             onClick = { filterIndex = idx },
@@ -303,19 +336,38 @@ fun CalendarScreen(
             }
 
             item(key = "agenda_header") {
-                val agendaDateMs = selectedDay * 86_400_000L
-                Text(
-                    text = if (selectedDay == todayDay) "Today's Agenda" else "Agenda · ${TimeFormatters.formatShortDate(agendaDateMs)}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                val agendaDateMs = selectedDay * 86_400_000L + 43_200_000L
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = if (selectedDay == todayDay) "Today's Agenda" else "Agenda · ${TimeFormatters.formatShortDate(agendaDateMs)}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            quickAddTitle = ""
+                            quickAddHour = 9
+                            quickAddAlarm = false
+                            showQuickAddDialog = true
+                        },
+                        modifier = Modifier.testTag("calendar_quick_add_button"),
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Add")
+                    }
+                }
             }
 
-            if (selectedAgenda.isEmpty() && selectedStudy.isEmpty() && selectedClients.isEmpty()) {
+            if (selectedAgenda.isEmpty() && selectedStudy.isEmpty() && selectedClients.isEmpty() && selectedFocus.isEmpty()) {
                 item(key = "agenda_empty") {
                     MaxCard {
                         Text(
-                            text = "No scheduled tasks, study revisions, or client follow-ups on this date.",
+                            text = "No scheduled tasks, study revisions, client follow-ups, or focus logs on this date.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -393,7 +445,83 @@ fun CalendarScreen(
                         }
                     }
                 }
+                items(items = selectedFocus, key = { "focus_${it.id}" }) { fs ->
+                    val mins = ((fs.actualSeconds + 59) / 60).coerceAtLeast(1)
+                    val sem = MaxThemeDefaults.semanticColors
+                    MaxCard(
+                        modifier = Modifier.testTag("calendar_focus_${fs.id}"),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Rounded.Timer, contentDescription = "Focus session", tint = sem.success)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(fs.title, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "FOCUS · ${mins}m · ${TimeFormatters.formatTime(fs.completedAtMs)}",
+                                    style = MaxMonoLabel,
+                                    color = sem.success,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+
+    if (showQuickAddDialog) {
+        val dateLabel = TimeFormatters.formatShortDate(selectedDay * 86_400_000L + 43_200_000L)
+        AlertDialog(
+            onDismissRequest = { showQuickAddDialog = false },
+            title = { Text("Quick add · $dateLabel") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = quickAddTitle,
+                        onValueChange = { quickAddTitle = it },
+                        label = { Text("Task or reminder title") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("calendar_quick_add_input"),
+                    )
+                    Text("Time", style = MaxMonoLabel, color = MaterialTheme.colorScheme.primary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(9 to "9 AM", 13 to "1 PM", 18 to "6 PM", 20 to "8 PM").forEach { (hr, label) ->
+                            FilterChip(
+                                selected = quickAddHour == hr,
+                                onClick = { quickAddHour = hr },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                    FilterChip(
+                        selected = quickAddAlarm,
+                        onClick = { quickAddAlarm = !quickAddAlarm },
+                        leadingIcon = { Icon(Icons.Rounded.Alarm, null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(if (quickAddAlarm) "Alarm-grade ON" else "Standard task") },
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = quickAddTitle.trim().isNotEmpty(),
+                    onClick = {
+                        val cal = Calendar.getInstance().apply {
+                            timeInMillis = selectedDay * 86_400_000L + 43_200_000L
+                            set(Calendar.HOUR_OF_DAY, quickAddHour)
+                            set(Calendar.MINUTE, 0)
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
+                        }
+                        onQuickAddTask(quickAddTitle.trim(), cal.timeInMillis, quickAddAlarm)
+                        showQuickAddDialog = false
+                    },
+                    modifier = Modifier.testTag("calendar_quick_add_save"),
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showQuickAddDialog = false }) { Text("Cancel") }
+            },
+        )
     }
 }

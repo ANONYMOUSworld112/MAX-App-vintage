@@ -42,6 +42,7 @@ data class ActionItemEntity(
     @ColumnInfo(name = "custom_sound_uri") val customSoundUri: String? = null,
     @ColumnInfo(name = "custom_sound_title") val customSoundTitle: String? = null,
     @ColumnInfo(name = "spoken_text") val spokenText: String = "",
+    @ColumnInfo(name = "subtasks_json") val subtasksJson: String = "[]",
     @ColumnInfo(name = "created_at_ms") val createdAtMs: Long,
     @ColumnInfo(name = "updated_at_ms") val updatedAtMs: Long,
 )

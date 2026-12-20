@@ -71,6 +71,10 @@ data class VoiceUiState(
     val status: VoiceSessionStatus = VoiceSessionStatus.IDLE,
     val transcripts: List<VoiceTranscriptLine> = emptyList(),
     val statusMessage: String = "Tap Start to speak with MAX live (gemini-4-live).",
+    val isSavingSummary: Boolean = false,
+    val lastSavedNoteId: String? = null,
+    val lastSavedTitle: String? = null,
+    val lastSavedSummary: String? = null,
     val error: String? = null,
 )
 
@@ -491,6 +495,11 @@ class AssistantViewModel(
             it.copy(
                 status = VoiceSessionStatus.CONNECTING,
                 statusMessage = "Connecting to gemini-4-live...",
+                transcripts = emptyList(),
+                isSavingSummary = false,
+                lastSavedNoteId = null,
+                lastSavedTitle = null,
+                lastSavedSummary = null,
                 error = null,
             )
         }
@@ -570,17 +579,78 @@ class AssistantViewModel(
         }
     }
 
-    fun stopVoiceConversation() {
+    fun stopVoiceConversation(
+        replyLanguage: ReplyLanguage = ReplyLanguage.ENGLISH,
+        onSavedToVault: ((String) -> Unit)? = null,
+    ) {
+        val capturedLines = _voiceState.value.transcripts
+        val wasAlreadySaving = _voiceState.value.isSavingSummary
         voiceJob?.cancel()
         voiceJob = null
         viewModelScope.launch {
             closeLiveSessionQuietly()
+            if (capturedLines.isEmpty() || wasAlreadySaving) {
+                _voiceState.update {
+                    it.copy(
+                        status = VoiceSessionStatus.IDLE,
+                        statusMessage = "Voice conversation ended.",
+                        error = null,
+                    )
+                }
+                return@launch
+            }
+
             _voiceState.update {
                 it.copy(
                     status = VoiceSessionStatus.IDLE,
-                    statusMessage = "Voice conversation ended.",
+                    isSavingSummary = true,
+                    statusMessage = "Extracting transcript & summarizing...",
                     error = null,
                 )
+            }
+
+            runCatching {
+                val formattedText = capturedLines.joinToString("\n") { "${it.speaker}: ${it.text}" }
+                val segments = capturedLines.mapIndexed { idx, line ->
+                    val startMs = idx * 1_000L
+                    val text = "${line.speaker}: ${line.text}"
+                    com.example.domain.models.TranscriptSegment(
+                        startMs = startMs,
+                        endMs = startMs + 1_000L,
+                        text = text,
+                        originalText = text,
+                    )
+                }
+                val summary = assistantRepo.summarizeVoiceTranscript(
+                    transcriptText = formattedText,
+                    replyLanguage = replyLanguage,
+                )
+                val noteId = noteRepo.saveVoiceSessionNote(
+                    title = summary.title,
+                    tldr = summary.tldr,
+                    segments = segments,
+                    keyPoints = summary.keyPoints,
+                    tags = summary.tags,
+                )
+                _voiceState.update {
+                    it.copy(
+                        isSavingSummary = false,
+                        lastSavedNoteId = noteId,
+                        lastSavedTitle = summary.title,
+                        lastSavedSummary = summary.tldr,
+                        statusMessage = "Transcript & summary saved to Idea Vault.",
+                    )
+                }
+                onSavedToVault?.invoke(noteId)
+            }.onFailure { e ->
+                Log.e(TAG, "Failed to save/summarize Live Voice transcript", e)
+                _voiceState.update {
+                    it.copy(
+                        isSavingSummary = false,
+                        statusMessage = "Voice conversation ended.",
+                        error = "Could not save transcript summary: ${e.localizedMessage ?: "unknown error"}",
+                    )
+                }
             }
         }
     }

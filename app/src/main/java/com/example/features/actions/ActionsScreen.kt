@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Button
@@ -89,9 +90,14 @@ import com.example.domain.models.AlarmHealthStatus
 import com.example.domain.models.DismissChallenge
 import com.example.domain.models.Priority
 import com.example.domain.models.ReminderAlertMode
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.SwapVert
 import com.example.domain.models.RepeatRule
+import com.example.domain.models.SubtaskItem
 import com.example.domain.models.VaultNote
 import com.example.ui.theme.MaxMonoLabel
+import com.example.ui.theme.MaxThemeDefaults
+import java.util.UUID
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
@@ -123,14 +129,19 @@ fun ActionsScreen(
         customSoundUri: String?,
         customSoundTitle: String?,
         spokenText: String,
+        subtasks: List<SubtaskItem>,
     ) -> Unit,
     onToggleComplete: (ActionItem) -> Unit,
+    onToggleSubtask: (actionId: String, subtaskId: String) -> Unit = { _, _ -> },
     onDeleteAction: (ActionItem) -> Unit,
     onOpenSourceNote: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    onStartFocus: (ActionItem) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var tabIndex by remember { mutableIntStateOf(0) } // 0=Upcoming/All, 1=Today, 2=Overdue, 3=Done
+    var priorityFilter by remember { mutableStateOf<Priority?>(null) } // null = All
+    var sortByPriority by remember { mutableStateOf(false) }
     var showEditorSheet by remember { mutableStateOf(false) }
     var editingAction by remember { mutableStateOf<ActionItem?>(null) }
     var editorPreLinkedNote by remember { mutableStateOf<VaultNote?>(null) }
@@ -148,12 +159,25 @@ fun ActionsScreen(
     val startToday = remember(nowMs) { TimeFormatters.startOfDayMs(nowMs) }
     val endToday = remember(nowMs) { TimeFormatters.endOfDayMs(nowMs) }
 
-    val filtered = remember(actions, tabIndex, startToday, endToday) {
-        when (tabIndex) {
+    val filtered = remember(actions, tabIndex, priorityFilter, sortByPriority, startToday, endToday) {
+        val base = when (tabIndex) {
             1 -> actions.filter { !it.isCompleted && (it.dueAtMs == null || it.dueAtMs in startToday..endToday) }
             2 -> actions.filter { !it.isCompleted && it.dueAtMs != null && it.dueAtMs < startToday }
             3 -> actions.filter { it.isCompleted }
             else -> actions.filter { !it.isCompleted }
+        }.let { list ->
+            if (priorityFilter != null) list.filter { it.priority == priorityFilter } else list
+        }
+        if (sortByPriority) {
+            base.sortedWith(
+                compareByDescending<ActionItem> { it.priority.ordinal }
+                    .thenBy { it.dueAtMs ?: Long.MAX_VALUE }
+            )
+        } else {
+            base.sortedWith(
+                compareBy<ActionItem> { it.dueAtMs ?: Long.MAX_VALUE }
+                    .thenByDescending { it.priority.ordinal }
+            )
         }
     }
 
@@ -215,6 +239,32 @@ fun ActionsScreen(
                         }
                     }
                 }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = sortByPriority,
+                        onClick = { sortByPriority = !sortByPriority },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.SwapVert, null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text(if (sortByPriority) "Sort: Priority" else "Sort: Due") },
+                        modifier = Modifier.testTag("actions_sort_priority"),
+                    )
+                    Priority.entries.reversed().forEach { pri ->
+                        FilterChip(
+                            selected = priorityFilter == pri,
+                            onClick = { priorityFilter = if (priorityFilter == pri) null else pri },
+                            label = { Text(pri.label) },
+                            modifier = Modifier.testTag("actions_filter_${pri.name.lowercase()}"),
+                        )
+                    }
+                }
             }
 
             if (filtered.isEmpty()) {
@@ -247,12 +297,14 @@ fun ActionsScreen(
                         ActionItemCard(
                             item = item,
                             onToggleComplete = { onToggleComplete(item) },
+                            onToggleSubtask = { subId -> onToggleSubtask(item.id, subId) },
                             onEdit = {
                                 editingAction = item
                                 editorPreLinkedNote = null
                                 showEditorSheet = true
                             },
                             onDelete = { onDeleteAction(item) },
+                            onStartFocus = { onStartFocus(item) },
                             onOpenSourceNote = {
                                 item.sourceNoteId?.takeIf { !item.sourceNoteDeleted }?.let(onOpenSourceNote)
                             },
@@ -275,7 +327,7 @@ fun ActionsScreen(
             replyLanguage = replyLanguage,
             ttsSpeechRate = ttsSpeechRate,
             onDismiss = { showEditorSheet = false },
-            onSave = { type, title, notes, dueMs, repeat, priority, alarmGrade, challenge, note, alertMode, soundUri, soundTitle, spokenText ->
+            onSave = { type, title, notes, dueMs, repeat, priority, alarmGrade, challenge, note, alertMode, soundUri, soundTitle, spokenText, subtasks ->
                 onSaveAction(
                     editingAction?.id,
                     type,
@@ -292,6 +344,7 @@ fun ActionsScreen(
                     soundUri,
                     soundTitle,
                     spokenText,
+                    subtasks,
                 )
                 showEditorSheet = false
             },
@@ -303,10 +356,13 @@ fun ActionsScreen(
 private fun ActionItemCard(
     item: ActionItem,
     onToggleComplete: () -> Unit,
+    onToggleSubtask: (String) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onStartFocus: () -> Unit,
     onOpenSourceNote: () -> Unit,
 ) {
+    val sem = MaxThemeDefaults.semanticColors
     MaxCard(
         onClick = onEdit,
         modifier = Modifier.testTag("action_card_${item.id}"),
@@ -346,6 +402,22 @@ private fun ActionItemCard(
                         style = MaxMonoLabel,
                         color = MaterialTheme.colorScheme.primary,
                     )
+                    val priColor = when (item.priority) {
+                        Priority.HIGH -> MaterialTheme.colorScheme.error
+                        Priority.MEDIUM -> sem.warning
+                        Priority.LOW -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = priColor.copy(alpha = 0.14f),
+                    ) {
+                        Text(
+                            text = item.priority.label.uppercase(),
+                            style = MaxMonoLabel,
+                            color = priColor,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
                     item.dueAtMs?.let { due ->
                         Text(
                             text = TimeFormatters.formatDateTime(due),
@@ -378,11 +450,64 @@ private fun ActionItemCard(
                     }
                 }
             }
+            if (!item.isCompleted) {
+                IconButton(
+                    onClick = onStartFocus,
+                    modifier = Modifier.testTag("action_focus_${item.id}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Timer,
+                        contentDescription = "Start focus timer",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             IconButton(
                 onClick = onDelete,
                 modifier = Modifier.testTag("action_delete_${item.id}"),
             ) {
                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete action", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        if (item.subtasks.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            val doneCount = item.subtasks.count { it.isDone }
+            Text(
+                text = "Subtasks $doneCount/${item.subtasks.size}",
+                style = MaxMonoLabel,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
+            )
+            item.subtasks.forEach { sub ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = { onToggleSubtask(sub.id) },
+                        modifier = Modifier.testTag("subtask_toggle_${sub.id}"),
+                    ) {
+                        Icon(
+                            imageVector = if (sub.isDone) Icons.Rounded.CheckCircle
+                            else Icons.Rounded.RadioButtonUnchecked,
+                            contentDescription = if (sub.isDone) "Subtask completed" else "Complete subtask",
+                            tint = if (sub.isDone) sem.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Text(
+                        text = sub.title,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (sub.isDone) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        textDecoration = if (sub.isDone) TextDecoration.LineThrough else TextDecoration.None,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
 
@@ -453,6 +578,7 @@ private fun ActionEditorBottomSheet(
         String?,
         String?,
         String,
+        List<SubtaskItem>,
     ) -> Unit,
 ) {
     val context = LocalContext.current
@@ -468,6 +594,8 @@ private fun ActionEditorBottomSheet(
     var customSoundUri by remember { mutableStateOf(existing?.customSoundUri) }
     var customSoundTitle by remember { mutableStateOf(existing?.customSoundTitle) }
     var spokenText by remember { mutableStateOf(existing?.spokenText ?: "") }
+    var subtasks by remember { mutableStateOf(existing?.subtasks ?: emptyList()) }
+    var newSubtaskText by remember { mutableStateOf("") }
     var isPreviewPlaying by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
@@ -633,6 +761,73 @@ private fun ActionEditorBottomSheet(
                 maxLines = 3,
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            Text("Priority", style = MaxMonoLabel, color = MaterialTheme.colorScheme.primary)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Priority.entries.forEach { p ->
+                    FilterChip(
+                        selected = priority == p,
+                        onClick = { priority = p },
+                        label = { Text(p.label) },
+                        modifier = Modifier.testTag("action_editor_priority_${p.name.lowercase()}"),
+                    )
+                }
+            }
+
+            Text("Subtasks", style = MaxMonoLabel, color = MaterialTheme.colorScheme.primary)
+            subtasks.forEach { sub ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = {
+                            subtasks = subtasks.map { if (it.id == sub.id) it.copy(isDone = !it.isDone) else it }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = if (sub.isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                            contentDescription = "Toggle subtask",
+                            tint = if (sub.isDone) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = sub.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = { subtasks = subtasks.filterNot { it.id == sub.id } },
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Remove subtask")
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = newSubtaskText,
+                    onValueChange = { newSubtaskText = it },
+                    label = { Text("Add subtask step") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("action_editor_subtask_input"),
+                )
+                OutlinedButton(
+                    onClick = {
+                        val trimmed = newSubtaskText.trim()
+                        if (trimmed.isNotEmpty()) {
+                            subtasks = subtasks + SubtaskItem(id = UUID.randomUUID().toString(), title = trimmed)
+                            newSubtaskText = ""
+                        }
+                    },
+                    modifier = Modifier.testTag("action_editor_add_subtask_btn"),
+                ) { Text("Add") }
+            }
 
             Text("Schedule", style = MaxMonoLabel, color = MaterialTheme.colorScheme.primary)
             Row(
@@ -925,6 +1120,7 @@ private fun ActionEditorBottomSheet(
                                 customSoundUri,
                                 customSoundTitle,
                                 spokenText,
+                                subtasks,
                             )
                         }
                     },

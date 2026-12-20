@@ -168,6 +168,13 @@ fun NoteDetailScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         TopAppBar(
+            colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.background,
+                scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                titleContentColor = MaterialTheme.colorScheme.onSurface,
+                navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
             title = {
                 Text(
                     text = note.title,
@@ -208,7 +215,7 @@ fun NoteDetailScreen(
             if (note.audioPath.isNotBlank()) {
             MaxCard(
                 modifier = Modifier.padding(horizontal = 16.dp),
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

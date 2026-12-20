@@ -8,6 +8,7 @@ import com.example.core.memory.MaxMemoryEngine
 import com.example.data.repository.ActionRepository
 import com.example.data.repository.AiGatewayRepository
 import com.example.data.repository.ExportRepository
+import com.example.data.repository.FocusRepository
 import com.example.data.repository.MaxAssistantRepository
 import com.example.data.repository.MaxIntelligenceRepository
 import com.example.data.repository.NoteRepository
@@ -58,5 +59,9 @@ class MaxAppContainer(context: Context) {
             context = appContext,
             storageManager = audioStorageManager,
         )
+    }
+
+    val focusRepository: FocusRepository by lazy {
+        FocusRepository(focusSessionDao = database.focusSessionDao())
     }
 }

@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.common.MaxConstants
 import com.example.core.common.TimeFormatters
+import com.example.ui.theme.MaxColorPalette
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -47,7 +48,8 @@ data class MaxUserPreferences(
     val ageConfirmed18Plus: Boolean = false,
     val aiProcessingEnabled: Boolean = true,
     val persistentCaptureNotification: Boolean = false,
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val themePaletteId: String = MaxColorPalette.DEFAULT.id,
     val morningBriefingHour: Int = 8,
     val morningBriefingMinute: Int = 0,
     val eveningShutdownHour: Int = 21,
@@ -73,6 +75,11 @@ data class MaxUserPreferences(
     val defaultNotificationSoundTitle: String = "System default",
     val readBriefingsAloud: Boolean = false,
     val ttsSpeechRate: Float = 1.0f,
+    val dailyFocusGoalMinutes: Int = 60,
+    val pomodoroEnabled: Boolean = true,
+    val pomodoroShortBreakMinutes: Int = 5,
+    val pomodoroLongBreakMinutes: Int = 15,
+    val biometricAppLockEnabled: Boolean = false,
 )
 
 class MaxPreferencesRepository(private val context: Context) {
@@ -82,6 +89,7 @@ class MaxPreferencesRepository(private val context: Context) {
         val AI_ENABLED = booleanPreferencesKey("ai_processing_enabled")
         val PERSISTENT_NOTIF = booleanPreferencesKey("persistent_capture_notif")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val THEME_PALETTE_ID = stringPreferencesKey("theme_palette_id")
         val MORNING_HOUR = intPreferencesKey("morning_hour")
         val MORNING_MINUTE = intPreferencesKey("morning_minute")
         val EVENING_HOUR = intPreferencesKey("evening_hour")
@@ -106,14 +114,20 @@ class MaxPreferencesRepository(private val context: Context) {
         val DEFAULT_SOUND_TITLE = stringPreferencesKey("default_notification_sound_title")
         val READ_BRIEFINGS_ALOUD = booleanPreferencesKey("read_briefings_aloud")
         val TTS_SPEECH_RATE = floatPreferencesKey("tts_speech_rate")
+        val DAILY_FOCUS_GOAL_MINUTES = intPreferencesKey("daily_focus_goal_minutes")
+        val POMODORO_ENABLED = booleanPreferencesKey("pomodoro_enabled")
+        val POMODORO_SHORT_BREAK = intPreferencesKey("pomodoro_short_break_minutes")
+        val POMODORO_LONG_BREAK = intPreferencesKey("pomodoro_long_break_minutes")
+        val BIOMETRIC_APP_LOCK = booleanPreferencesKey("biometric_app_lock_enabled")
     }
 
     val preferencesFlow: Flow<MaxUserPreferences> = context.maxDataStore.data.map { prefs ->
         val currentMonth = TimeFormatters.currentYearMonthKey()
         val storedMonth = prefs[Keys.AI_MONTH_KEY] ?: currentMonth
         val count = if (storedMonth == currentMonth) (prefs[Keys.AI_USAGE_COUNT] ?: 0) else 0
-        val themeStr = prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name
-        val themeMode = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(ThemeMode.SYSTEM)
+        val themeStr = prefs[Keys.THEME_MODE] ?: ThemeMode.DARK.name
+        val themeMode = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(ThemeMode.DARK)
+        val themePaletteId = MaxColorPalette.fromId(prefs[Keys.THEME_PALETTE_ID]).id
         val wsStr = prefs[Keys.ACTIVE_WORKSPACE] ?: WorkspaceMode.PERSONAL.name
         val workspaceMode = runCatching { WorkspaceMode.valueOf(wsStr) }.getOrDefault(WorkspaceMode.PERSONAL)
         val activeProfileId = prefs[Keys.ACTIVE_PROFILE_ID]?.takeIf { it.isNotBlank() } ?: workspaceMode.name
@@ -139,6 +153,7 @@ class MaxPreferencesRepository(private val context: Context) {
             aiProcessingEnabled = prefs[Keys.AI_ENABLED] ?: true,
             persistentCaptureNotification = prefs[Keys.PERSISTENT_NOTIF] ?: false,
             themeMode = themeMode,
+            themePaletteId = themePaletteId,
             morningBriefingHour = prefs[Keys.MORNING_HOUR] ?: 8,
             morningBriefingMinute = prefs[Keys.MORNING_MINUTE] ?: 0,
             eveningShutdownHour = prefs[Keys.EVENING_HOUR] ?: 21,
@@ -163,6 +178,11 @@ class MaxPreferencesRepository(private val context: Context) {
             defaultNotificationSoundTitle = defaultSoundTitle,
             readBriefingsAloud = prefs[Keys.READ_BRIEFINGS_ALOUD] ?: false,
             ttsSpeechRate = ttsSpeechRate,
+            dailyFocusGoalMinutes = (prefs[Keys.DAILY_FOCUS_GOAL_MINUTES] ?: 60).coerceIn(15, 480),
+            pomodoroEnabled = prefs[Keys.POMODORO_ENABLED] ?: true,
+            pomodoroShortBreakMinutes = (prefs[Keys.POMODORO_SHORT_BREAK] ?: 5).coerceIn(1, 30),
+            pomodoroLongBreakMinutes = (prefs[Keys.POMODORO_LONG_BREAK] ?: 15).coerceIn(5, 60),
+            biometricAppLockEnabled = prefs[Keys.BIOMETRIC_APP_LOCK] ?: false,
         )
     }
 
@@ -179,6 +199,11 @@ class MaxPreferencesRepository(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.maxDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setThemePaletteId(paletteId: String) {
+        val valid = MaxColorPalette.fromId(paletteId)
+        context.maxDataStore.edit { it[Keys.THEME_PALETTE_ID] = valid.id }
     }
 
     suspend fun setAiProcessingEnabled(enabled: Boolean) {
@@ -258,6 +283,25 @@ class MaxPreferencesRepository(private val context: Context) {
 
     suspend fun setTtsSpeechRate(rate: Float) {
         context.maxDataStore.edit { it[Keys.TTS_SPEECH_RATE] = rate.coerceIn(0.6f, 1.5f) }
+    }
+
+    suspend fun setDailyFocusGoalMinutes(minutes: Int) {
+        context.maxDataStore.edit { it[Keys.DAILY_FOCUS_GOAL_MINUTES] = minutes.coerceIn(15, 480) }
+    }
+
+    suspend fun setPomodoroEnabled(enabled: Boolean) {
+        context.maxDataStore.edit { it[Keys.POMODORO_ENABLED] = enabled }
+    }
+
+    suspend fun setPomodoroBreakLengths(shortBreakMin: Int, longBreakMin: Int) {
+        context.maxDataStore.edit {
+            it[Keys.POMODORO_SHORT_BREAK] = shortBreakMin.coerceIn(1, 30)
+            it[Keys.POMODORO_LONG_BREAK] = longBreakMin.coerceIn(5, 60)
+        }
+    }
+
+    suspend fun setBiometricAppLockEnabled(enabled: Boolean) {
+        context.maxDataStore.edit { it[Keys.BIOMETRIC_APP_LOCK] = enabled }
     }
 
     suspend fun recordAiQuotaConsumption(inputTokensEst: Int, outputTokensEst: Int): Boolean {

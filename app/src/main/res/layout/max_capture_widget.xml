@@ -6,37 +6,69 @@
     android:background="@drawable/widget_capture_bg"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingStart="16dp"
-    android:paddingEnd="16dp">
-
-    <ImageView
-        android:layout_width="36dp"
-        android:layout_height="36dp"
-        android:background="@drawable/widget_mic_circle"
-        android:contentDescription="@string/shortcut_capture_long"
-        android:padding="8dp"
-        android:src="@drawable/ic_tile_record" />
+    android:paddingStart="10dp"
+    android:paddingEnd="10dp">
 
     <LinearLayout
+        android:id="@+id/widget_capture_btn"
         android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
+        android:layout_height="match_parent"
         android:layout_weight="1"
-        android:orientation="vertical">
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="4dp"
+        android:paddingEnd="8dp">
+
+        <ImageView
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@drawable/widget_mic_circle"
+            android:contentDescription="@string/shortcut_capture_long"
+            android:padding="8dp"
+            android:src="@drawable/ic_tile_record" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/app_name"
-            android:textColor="#F8FAFC"
-            android:textSize="14sp"
+            android:layout_marginStart="10dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/widget_capture"
+            android:textColor="#F1F5F9"
+            android:textSize="13sp"
             android:textStyle="bold" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="1dp"
+        android:layout_height="24dp"
+        android:background="#29313C" />
+
+    <LinearLayout
+        android:id="@+id/widget_ask_btn"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingEnd="6dp">
+
+        <ImageView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:contentDescription="@string/widget_ask_max"
+            android:src="@drawable/ic_widget_spark" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/widget_prompt"
-            android:textColor="#94A3B8"
-            android:textSize="12sp" />
+            android:layout_marginStart="8dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/widget_ask_max"
+            android:textColor="#60A5FA"
+            android:textSize="13sp"
+            android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

@@ -196,8 +196,9 @@ fun AssistantScreen(
                     1 -> VoiceLiveTab(
                         state = voiceState,
                         onStartVoice = { viewModel.startVoiceConversation(replyLanguage, memoryPaused) },
-                        onStopVoice = viewModel::stopVoiceConversation,
+                        onStopVoice = { viewModel.stopVoiceConversation(replyLanguage) },
                         onSendText = viewModel::sendLiveTextMessage,
+                        onOpenSavedNote = onOpenNote,
                     )
                     2 -> ResearchTab(
                         state = researchState,

@@ -2,8 +2,10 @@
     <string name="app_name">MAX</string>
     <string name="capture_activity_label">Quick Capture</string>
     <string name="qs_tile_label">MAX Capture</string>
-    <string name="widget_label">MAX Quick Capture</string>
+    <string name="widget_label">MAX Capture &amp; Ask</string>
     <string name="widget_prompt">Tap to capture idea</string>
+    <string name="widget_capture">Capture</string>
+    <string name="widget_ask_max">Ask MAX</string>
     <string name="shortcut_capture_short">Record</string>
     <string name="shortcut_capture_long">Quick Voice Capture</string>
     <string name="shortcut_actions_short">Actions</string>
@@ -30,6 +32,10 @@
     <string name="notif_channel_briefing_desc">Morning briefing and evening shutdown reminders.</string>
     <string name="notif_channel_briefing_custom">Daily Briefing (Custom Sound or Voice)</string>
     <string name="notif_channel_briefing_custom_desc">Morning and evening digests using your custom sound or read-aloud voice.</string>
+    <string name="notif_channel_focus">Focus Timer</string>
+    <string name="notif_channel_focus_desc">Live countdown controls shown while a Focus or break session is running.</string>
+    <string name="notif_channel_focus_done">Focus Session Complete</string>
+    <string name="notif_channel_focus_done_desc">Alerts when a Focus block or Pomodoro break finishes, with custom sound or voice.</string>
     <string name="action_stop">Stop</string>
     <string name="action_pause">Pause</string>
     <string name="action_resume">Resume</string>

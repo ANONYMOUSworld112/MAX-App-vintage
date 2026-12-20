@@ -141,6 +141,13 @@ enum class ReminderAlertMode(val label: String) {
 }
 
 @Immutable
+data class SubtaskItem(
+    val id: String,
+    val title: String,
+    val isDone: Boolean = false,
+)
+
+@Immutable
 data class ActionItem(
     val id: String,
     val type: ActionType,
@@ -162,6 +169,7 @@ data class ActionItem(
     val customSoundUri: String? = null,
     val customSoundTitle: String? = null,
     val spokenText: String = "",
+    val subtasks: List<SubtaskItem> = emptyList(),
     val createdAtMs: Long,
 )
 

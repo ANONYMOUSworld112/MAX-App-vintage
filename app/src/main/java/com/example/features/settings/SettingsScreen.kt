@@ -85,6 +85,14 @@ import com.example.ui.theme.MaxMonoLabel
 import com.example.ui.theme.MaxThemeDefaults
 import androidx.compose.material3.OutlinedTextField
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Storage
+import com.example.core.design.MaxPrimaryButton
+import com.example.core.design.MaxSecondaryButton
+import com.example.ui.theme.MaxColorPalette
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -105,10 +113,16 @@ fun SettingsScreen(
     onPersistentNotifChange: (Boolean) -> Unit,
     onScheduleTestAlarm: () -> Unit,
     onRefreshHealth: () -> Unit,
+    onOpenAppearance: () -> Unit = {},
     onOpenMemoryManager: () -> Unit = {},
+    onDailyFocusGoalChange: (Int) -> Unit = {},
+    onPomodoroEnabledChange: (Boolean) -> Unit = {},
+    onPomodoroBreakLengthsChange: (shortMin: Int, longMin: Int) -> Unit = { _, _ -> },
+    onBiometricAppLockChange: (Boolean) -> Unit = {},
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val activePalette = MaxColorPalette.fromId(prefs.themePaletteId)
     val context = LocalContext.current
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val oem = remember { DeviceManufacturerHelper.getGuidance() }
@@ -202,14 +216,53 @@ fun SettingsScreen(
                 }
             }
 
-            // Theme
+            // 1. Appearance & Themes
+            item(key = "sec_appearance") { SettingsGroupLabel("APPEARANCE & THEMES") }
             item(key = "theme") {
-                MaxCard {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Palette, null, tint = MaterialTheme.colorScheme.primary)
-                        Text("Appearance", style = MaterialTheme.typography.titleMedium)
+                MaxCard(onClick = onOpenAppearance) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.Palette, null, tint = MaterialTheme.colorScheme.primary)
+                            Column {
+                                Text("Theme & accent palette", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = "${activePalette.displayName} · ${prefs.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                                    style = MaxMonoLabel,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            listOf(
+                                MaterialTheme.colorScheme.primary,
+                                MaterialTheme.colorScheme.secondary,
+                                MaterialTheme.colorScheme.tertiary,
+                            ).forEach { swatch ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .background(swatch, CircleShape)
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = "Open appearance picker",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     val modes = ThemeMode.entries
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         modes.forEachIndexed { idx, mode ->
@@ -223,10 +276,20 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    MaxSecondaryButton(
+                        text = "Customize themes (10 palettes)",
+                        onClick = onOpenAppearance,
+                        icon = Icons.Rounded.Palette,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_open_appearance"),
+                    )
                 }
             }
 
-            // AI Reply Language
+            // 2. Language
+            item(key = "sec_language") { SettingsGroupLabel("LANGUAGE") }
             item(key = "reply_language") {
                 MaxCard {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -259,7 +322,8 @@ fun SettingsScreen(
                 }
             }
 
-            // Daily Rhythm opt-in notifications
+            // 3. Daily Rhythm
+            item(key = "sec_daily_rhythm") { SettingsGroupLabel("DAILY RHYTHM") }
             item(key = "daily_rhythm") {
                 MaxCard {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -326,7 +390,8 @@ fun SettingsScreen(
                 }
             }
 
-            // Notification & Reminder Alert Delivery (Custom Sound or Read Aloud)
+            // 4. Notifications
+            item(key = "sec_notifications") { SettingsGroupLabel("NOTIFICATIONS") }
             item(key = "alert_delivery") {
                 MaxCard {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -526,7 +591,8 @@ fun SettingsScreen(
                 }
             }
 
-            // AI Gateway & Monthly Quota
+            // 5. AI & Personalities
+            item(key = "sec_ai") { SettingsGroupLabel("AI & PERSONALITIES") }
             item(key = "ai_gateway") {
                 MaxCard {
                     Row(
@@ -574,7 +640,8 @@ fun SettingsScreen(
                 }
             }
 
-            // Isolated Multi-Personality Memory
+            // 6. Memory Management
+            item(key = "sec_memory") { SettingsGroupLabel("MEMORY MANAGEMENT") }
             item(key = "multi_memory") {
                 MaxCard {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -706,7 +773,78 @@ fun SettingsScreen(
                 }
             }
 
-            // Capture Launch Routes
+            // Focus & Pomodoro configuration
+            item(key = "sec_focus") { SettingsGroupLabel("FOCUS & POMODORO") }
+            item(key = "focus_settings") {
+                MaxCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Daily focus goal", style = MaterialTheme.typography.titleMedium)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(30, 60, 90, 120, 180).forEach { mins ->
+                                FilterChip(
+                                    selected = prefs.dailyFocusGoalMinutes == mins,
+                                    onClick = { onDailyFocusGoalChange(mins) },
+                                    label = { Text("${mins}m") },
+                                    modifier = Modifier.testTag("settings_focus_goal_$mins"),
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Pomodoro break cycles", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "Auto-start breaks after each focus block (long break every 4 cycles).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = prefs.pomodoroEnabled,
+                                onCheckedChange = onPomodoroEnabledChange,
+                                modifier = Modifier.testTag("settings_pomodoro_switch"),
+                            )
+                        }
+                        if (prefs.pomodoroEnabled) {
+                            Text("Short break", style = MaxMonoLabel, color = MaterialTheme.colorScheme.primary)
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                listOf(3, 5, 10, 15).forEach { mins ->
+                                    FilterChip(
+                                        selected = prefs.pomodoroShortBreakMinutes == mins,
+                                        onClick = { onPomodoroBreakLengthsChange(mins, prefs.pomodoroLongBreakMinutes) },
+                                        label = { Text("${mins}m") },
+                                    )
+                                }
+                            }
+                            Text("Long break", style = MaxMonoLabel, color = MaterialTheme.colorScheme.primary)
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                listOf(10, 15, 20, 30).forEach { mins ->
+                                    FilterChip(
+                                        selected = prefs.pomodoroLongBreakMinutes == mins,
+                                        onClick = { onPomodoroBreakLengthsChange(prefs.pomodoroShortBreakMinutes, mins) },
+                                        label = { Text("${mins}m") },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 7. Recording & Reliability
+            item(key = "sec_recording") { SettingsGroupLabel("RECORDING") }
             item(key = "capture_routes") {
                 MaxCard {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -766,22 +904,84 @@ fun SettingsScreen(
                 }
             }
 
-            // Privacy & Storage
+            // 8. Privacy & Security + 9. Storage + 10. About MAX
+            item(key = "sec_privacy") { SettingsGroupLabel("PRIVACY & SECURITY") }
             item(key = "privacy_storage") {
+                val canAuth = remember(context) { com.example.core.security.MaxAppLock.canAuthenticate(context) }
                 MaxCard {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.Security, null, tint = MaterialTheme.colorScheme.primary)
-                        Text("Privacy & local storage", style = MaterialTheme.typography.titleMedium)
+                        Text("Privacy & local-first protection", style = MaterialTheme.typography.titleMedium)
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Biometric / PIN app lock", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = if (canAuth) "Require fingerprint, face, or PIN whenever MAX reopens."
+                                else "Set a device screen lock or fingerprint in Android Settings to enable.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = prefs.biometricAppLockEnabled,
+                            enabled = canAuth || prefs.biometricAppLockEnabled,
+                            onCheckedChange = onBiometricAppLockChange,
+                            modifier = Modifier.testTag("settings_biometric_lock_switch"),
+                        )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Local audio footprint: ${TimeFormatters.formatBytes(totalAudioBytes)}",
-                        style = MaxMonoLabel,
+                        text = "Recordings stay in app-private storage (.nomedia protected). Memories are isolated per profile and protected by Android Keystore AES-256-GCM encryption. 18+ age gate confirmed: ${if (prefs.ageConfirmed18Plus) "Yes" else "No"}.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            item(key = "sec_storage") { SettingsGroupLabel("STORAGE") }
+            item(key = "storage_card") {
+                MaxCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Storage, null, tint = MaterialTheme.colorScheme.primary)
+                        Text("Local audio footprint", style = MaterialTheme.typography.titleMedium)
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = TimeFormatters.formatBytes(totalAudioBytes),
+                        style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Recordings stay in app-private storage (.nomedia protected). 18+ age gate confirmed: ${if (prefs.ageConfirmed18Plus) "Yes" else "No"}.",
+                        text = "Stored securely inside MAX app-private files.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            item(key = "sec_about") { SettingsGroupLabel("ABOUT MAX") }
+            item(key = "about_card") {
+                MaxCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Info, null, tint = MaterialTheme.colorScheme.primary)
+                        Column {
+                            Text("MAX Personal Assistant", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Dark-first design system · ${activePalette.displayName}",
+                                style = MaxMonoLabel,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Voice capture, permanent Idea Vault, Action Engine, multi-personality isolated memory, and Gemini AI workflows built for focus.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -819,6 +1019,16 @@ fun SettingsScreen(
             },
         )
     }
+}
+
+@Composable
+private fun SettingsGroupLabel(title: String) {
+    Text(
+        text = title,
+        style = MaxMonoLabel,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 6.dp, start = 4.dp),
+    )
 }
 
 @Composable

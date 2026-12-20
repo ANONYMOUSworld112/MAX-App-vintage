@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -452,22 +453,31 @@ fun ChatTab(
         }
 
         // Message composer
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .imePadding(),
         ) {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                placeholder = {
-                    Text(
-                        if (state.webSearchEnabled) "Ask with live Google Search..."
-                        else "Message ${state.selectedModel.label}..."
-                    )
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = com.example.ui.theme.MaxThemeDefaults.semanticColors.border,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    placeholder = {
+                        Text(
+                            if (state.webSearchEnabled) "Ask with live Google Search..."
+                            else "Message ${state.selectedModel.label}..."
+                        )
                 },
                 maxLines = 4,
                 modifier = Modifier
@@ -490,6 +500,7 @@ fun ChatTab(
                     contentDescription = "Send message",
                 )
             }
+        }
         }
     }
 

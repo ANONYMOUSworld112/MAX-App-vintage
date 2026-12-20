@@ -542,6 +542,82 @@ class MaxAssistantRepository {
         )
     }
 
+    /**
+     * Summarizes a completed Live Voice transcript into a structured Vault note summary via Gemini.
+     */
+    suspend fun summarizeVoiceTranscript(
+        transcriptText: String,
+        replyLanguage: ReplyLanguage = ReplyLanguage.ENGLISH,
+    ): VoiceSessionSummary {
+        val clean = transcriptText.trim().take(12_000)
+        val schema = Schema.obj(
+            mapOf(
+                "title" to Schema.string("Short crisp title under 60 characters"),
+                "tldr" to Schema.string("2-3 sentence summary covering key takeaways and decisions"),
+                "keyPoints" to Schema.array(Schema.string("Concise bullet point")),
+                "tags" to Schema.array(Schema.string("Lowercase single-word tag")),
+            ),
+            optionalProperties = listOf("keyPoints", "tags"),
+        )
+        val prompt = """
+            Analyze this live voice conversation transcript and produce a concise structured summary.
+            ${replyLanguage.instructionHint}
+            Transcript:
+            $clean
+        """.trimIndent()
+
+        val candidates = listOf(AssistantModel.GEMINI_HELIUM, AssistantModel.GEMINI_3_5_FLASH_LITE)
+        for (spec in candidates) {
+            try {
+                val model = Firebase.ai.generativeModel(
+                    modelName = spec.modelId,
+                    generationConfig = generationConfig {
+                        responseMimeType = "application/json"
+                        responseSchema = schema
+                        thinkingConfig = thinkingConfig { thinkingLevel = spec.defaultThinkingLevel }
+                    },
+                    systemInstruction = content {
+                        text("You extract concise, accurate summaries and key takeaways from voice conversations.")
+                    },
+                )
+                val raw = withTimeout(PRIMARY_TIMEOUT_MS) {
+                    model.generateContent(prompt).text.orEmpty()
+                }
+                if (raw.isBlank()) continue
+                val obj = JSONObject(raw)
+                val title = obj.optString("title").trim().take(80)
+                val tldr = obj.optString("tldr").trim().take(400)
+                val kpArr = obj.optJSONArray("keyPoints")
+                val keyPoints = (0 until (kpArr?.length() ?: 0)).mapNotNull { i ->
+                    kpArr?.optString(i)?.trim()?.takeIf { it.isNotBlank() }
+                }.take(6)
+                val tagsArr = obj.optJSONArray("tags")
+                val tags = (0 until (tagsArr?.length() ?: 0)).mapNotNull { i ->
+                    tagsArr?.optString(i)?.trim()?.lowercase()?.replace(Regex("[^a-z0-9-]"), "")?.takeIf { it.isNotBlank() }
+                }.take(2)
+                if (title.isNotBlank() || tldr.isNotBlank()) {
+                    return VoiceSessionSummary(
+                        title = title.ifBlank { "Live Voice Session" },
+                        tldr = tldr,
+                        keyPoints = keyPoints,
+                        tags = (listOf("live-voice") + tags).distinct().take(3),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Voice transcript summary attempt failed on ${spec.modelId}", e)
+            }
+        }
+        val firstLine = clean.lineSequence().map { it.trim() }.firstOrNull { it.isNotBlank() }.orEmpty()
+        return VoiceSessionSummary(
+            title = "Live Voice Session",
+            tldr = firstLine.take(220),
+            keyPoints = emptyList(),
+            tags = listOf("live-voice"),
+        )
+    }
+
     companion object {
         private const val TAG = "MaxAssistantRepo"
         const val LIVE_MODEL_ID = "gemini-4-live"
@@ -555,3 +631,10 @@ class MaxAssistantRepository {
         )
     }
 }
+
+data class VoiceSessionSummary(
+    val title: String,
+    val tldr: String,
+    val keyPoints: List<String>,
+    val tags: List<String>,
+)

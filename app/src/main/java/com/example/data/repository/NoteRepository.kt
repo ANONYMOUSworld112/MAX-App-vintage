@@ -195,6 +195,50 @@ class NoteRepository(
         id
     }
 
+    /**
+     * Saves an extracted Live Voice conversation transcript alongside its structured summary.
+     */
+    suspend fun saveVoiceSessionNote(
+        title: String,
+        tldr: String,
+        segments: List<TranscriptSegment>,
+        keyPoints: List<String>,
+        tags: List<String> = listOf("live-voice"),
+    ): String = withContext(Dispatchers.IO) {
+        val nowMs = System.currentTimeMillis()
+        val id = UUID.randomUUID().toString()
+        val plainText = segments.joinToString("\n") { it.text }
+        val entity = NoteEntity(
+            id = id,
+            title = title.trim().ifBlank { "Live Voice · ${TimeFormatters.formatDateTime(nowMs)}" }.take(120),
+            audioPath = "",
+            durationMs = 0L,
+            fileSizeBytes = 0L,
+            createdAtMs = nowMs,
+            updatedAtMs = nowMs,
+            processingState = ProcessingState.COMPLETED.name,
+            tldr = tldr.trim().take(400),
+            originalAsrJson = AiResponseValidator.segmentsToJson(segments),
+            transcriptPlain = plainText,
+            tagsCsv = tags.distinct().take(3).joinToString(","),
+            launchRoute = "LIVE_VOICE",
+        )
+        val kpEntities = keyPoints.mapIndexed { idx, text ->
+            NoteKeyPointEntity(
+                id = UUID.randomUUID().toString(),
+                noteId = id,
+                text = text.trim(),
+                timestampMs = 0L,
+                sortOrder = idx,
+            )
+        }
+        noteDao.insertNote(entity)
+        if (kpEntities.isNotEmpty()) {
+            noteDao.applyAiResult(entity, kpEntities, emptyList())
+        }
+        id
+    }
+
     fun enqueueAiProcessing(noteId: String, forceRegenerate: Boolean = false) {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)

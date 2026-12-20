@@ -1,6 +1,9 @@
 package com.example.features.vault
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,28 +21,33 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestoreFromTrash
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,17 +58,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.common.TimeFormatters
 import com.example.core.design.EmptyStateView
 import com.example.core.design.MaxCard
+import com.example.core.design.MaxSearchField
 import com.example.core.design.StatusPill
 import com.example.core.design.TagPill
 import com.example.domain.models.ProcessingState
 import com.example.domain.models.VaultNote
 import com.example.ui.theme.MaxMonoLabel
+import com.example.ui.theme.MaxThemeDefaults
 
 @Composable
 fun VaultScreen(
@@ -78,6 +89,11 @@ fun VaultScreen(
     onDeletePermanently: (VaultNote) -> Unit,
     onRetryAi: (VaultNote) -> Unit,
     onQuickCapture: () -> Unit,
+    onBatchPin: (List<VaultNote>, Boolean) -> Unit = { list, pin -> list.forEach { if (it.isPinned != pin) onTogglePin(it) } },
+    onBatchArchive: (List<VaultNote>, Boolean) -> Unit = { list, arch -> list.forEach { if (it.isArchived != arch) onToggleArchive(it) } },
+    onBatchTrash: (List<VaultNote>) -> Unit = { list -> list.forEach(onMoveToTrash) },
+    onBatchRestore: (List<VaultNote>) -> Unit = { list -> list.forEach(onRestoreFromTrash) },
+    onBatchDeleteForever: (List<VaultNote>) -> Unit = { list -> list.forEach(onDeletePermanently) },
     modifier: Modifier = Modifier,
 ) {
     var tabIndex by remember { mutableIntStateOf(0) } // 0 = Active, 1 = Archive, 2 = Trash
@@ -87,6 +103,17 @@ fun VaultScreen(
     var dateRangeFilter by remember { mutableIntStateOf(0) } // 0=Any, 1=Today, 2=7d, 3=30d
     var statusFilter by remember { mutableIntStateOf(0) } // 0=Any, 1=Completed, 2=Processing, 3=Needs review
     var notePendingPermanentDelete by remember { mutableStateOf<VaultNote?>(null) }
+    var batchDeletePending by remember { mutableStateOf<List<VaultNote>?>(null) }
+
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    fun clearSelection() {
+        selectionMode = false
+        selectedIds = emptySet()
+    }
+
+    BackHandler(enabled = selectionMode) { clearSelection() }
 
     val nowMs = remember { System.currentTimeMillis() }
     val startTodayMs = remember(nowMs) { TimeFormatters.startOfDayMs(nowMs) }
@@ -125,6 +152,12 @@ fun VaultScreen(
         }
     }
 
+    val selectedNotes = remember(displayedNotes, selectedIds) {
+        displayedNotes.filter { it.id in selectedIds }
+    }
+    val allSelected = displayedNotes.isNotEmpty() && selectedNotes.size == displayedNotes.size
+    val allSelectedPinned = selectedNotes.isNotEmpty() && selectedNotes.all { it.isPinned }
+
     // Group active notes by pinned + day headers (spec V1)
     val grouped = remember(displayedNotes, tabIndex) {
         if (tabIndex != 0) {
@@ -149,7 +182,7 @@ fun VaultScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 720.dp),
+                .widthIn(max = 760.dp),
         ) {
             Column(
                 modifier = Modifier
@@ -157,37 +190,73 @@ fun VaultScreen(
                     .padding(start = 16.dp, end = 16.dp, top = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = "Idea Vault",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    placeholder = { Text("Search titles, transcripts, summaries, tags…") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "Search notes",
-                        )
-                    },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
+                if (selectionMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
                             IconButton(
-                                onClick = { onSearchQueryChange("") },
-                                modifier = Modifier.testTag("vault_clear_search"),
+                                onClick = { clearSelection() },
+                                modifier = Modifier.testTag("vault_exit_select_mode"),
                             ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                                Icon(Icons.Rounded.Close, contentDescription = "Cancel selection")
+                            }
+                            Text(
+                                text = "${selectedNotes.size} selected",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                selectedIds = if (allSelected) emptySet() else displayedNotes.map { it.id }.toSet()
+                            },
+                            modifier = Modifier.testTag("vault_select_all_button"),
+                        ) {
+                            Text(if (allSelected) "Clear all" else "Select all")
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Idea Vault",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (displayedNotes.isNotEmpty()) {
+                            TextButton(
+                                onClick = {
+                                    selectionMode = true
+                                    selectedIds = emptySet()
+                                },
+                                modifier = Modifier.testTag("vault_enter_select_mode"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Checklist,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Select")
                             }
                         }
-                    },
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("vault_search_input"),
+                    }
+                }
+
+                MaxSearchField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    placeholder = "Search titles, transcripts, summaries, tags…",
+                    modifier = Modifier.testTag("vault_search_input"),
                 )
 
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -199,7 +268,10 @@ fun VaultScreen(
                     tabs.forEachIndexed { idx, label ->
                         SegmentedButton(
                             shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabs.size),
-                            onClick = { tabIndex = idx },
+                            onClick = {
+                                tabIndex = idx
+                                clearSelection()
+                            },
                             selected = tabIndex == idx,
                             modifier = Modifier.testTag("vault_tab_$idx"),
                         ) {
@@ -208,7 +280,7 @@ fun VaultScreen(
                     }
                 }
 
-                if (tabIndex == 0) {
+                if (tabIndex == 0 && !selectionMode) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -287,30 +359,37 @@ fun VaultScreen(
             }
 
             if (displayedNotes.isEmpty()) {
-                EmptyStateView(
-                    icon = when (tabIndex) {
-                        1 -> Icons.Rounded.Archive
-                        2 -> Icons.Rounded.DeleteOutline
-                        else -> Icons.Rounded.GraphicEq
-                    },
-                    title = when {
-                        searchQuery.isNotBlank() -> "No matching ideas"
-                        tabIndex == 1 -> "No archived notes"
-                        tabIndex == 2 -> "Trash is empty"
-                        else -> "No ideas captured yet"
-                    },
-                    subtitle = when {
-                        searchQuery.isNotBlank() -> "Try a different keyword or clear active filters."
-                        tabIndex == 2 -> "Deleted notes stay recoverable for 30 days."
-                        else -> "Tap the mic button to record a voice note."
-                    },
-                    actionLabel = if (tabIndex == 0 && searchQuery.isBlank()) "Capture idea" else null,
-                    onAction = if (tabIndex == 0 && searchQuery.isBlank()) onQuickCapture else null,
-                )
+                Box(modifier = Modifier.weight(1f)) {
+                    EmptyStateView(
+                        icon = when (tabIndex) {
+                            1 -> Icons.Rounded.Archive
+                            2 -> Icons.Rounded.DeleteOutline
+                            else -> Icons.Rounded.GraphicEq
+                        },
+                        title = when {
+                            searchQuery.isNotBlank() -> "No matching ideas"
+                            tabIndex == 1 -> "No archived notes"
+                            tabIndex == 2 -> "Trash is empty"
+                            else -> "No ideas captured yet"
+                        },
+                        subtitle = when {
+                            searchQuery.isNotBlank() -> "Try a different keyword or clear active filters."
+                            tabIndex == 2 -> "Deleted notes stay recoverable for 30 days."
+                            else -> "Tap the mic button to record a voice note."
+                        },
+                        actionLabel = if (tabIndex == 0 && searchQuery.isBlank()) "Capture idea" else null,
+                        onAction = if (tabIndex == 0 && searchQuery.isBlank()) onQuickCapture else null,
+                    )
+                }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 8.dp,
+                        bottom = if (selectionMode) 24.dp else 104.dp,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     grouped.forEach { (header, sectionNotes) ->
@@ -329,10 +408,23 @@ fun VaultScreen(
                             key = { it.id },
                             contentType = { "vault_note" },
                         ) { note ->
+                            val isSelected = note.id in selectedIds
                             VaultNoteCard(
                                 note = note,
                                 isTrash = tabIndex == 2,
-                                onOpen = { onOpenNote(note.id) },
+                                selectionMode = selectionMode,
+                                isSelected = isSelected,
+                                onOpen = {
+                                    if (selectionMode) {
+                                        selectedIds = if (isSelected) selectedIds - note.id else selectedIds + note.id
+                                    } else {
+                                        onOpenNote(note.id)
+                                    }
+                                },
+                                onLongPress = {
+                                    selectionMode = true
+                                    selectedIds = selectedIds + note.id
+                                },
                                 onTogglePin = { onTogglePin(note) },
                                 onToggleArchive = { onToggleArchive(note) },
                                 onMoveToTrash = { onMoveToTrash(note) },
@@ -340,6 +432,113 @@ fun VaultScreen(
                                 onDeleteForever = { notePendingPermanentDelete = note },
                                 onRetryAi = { onRetryAi(note) },
                             )
+                        }
+                    }
+                }
+            }
+
+            // Contextual multi-select batch action bar
+            if (selectionMode) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("vault_batch_action_bar"),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(
+                            thickness = 1.dp,
+                            color = MaxThemeDefaults.semanticColors.border,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val hasSelection = selectedNotes.isNotEmpty()
+                            if (tabIndex == 2) {
+                                TextButton(
+                                    onClick = {
+                                        onBatchRestore(selectedNotes)
+                                        clearSelection()
+                                    },
+                                    enabled = hasSelection,
+                                    modifier = Modifier.testTag("vault_batch_restore"),
+                                ) {
+                                    Icon(Icons.Rounded.RestoreFromTrash, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Restore")
+                                }
+                                TextButton(
+                                    onClick = { batchDeletePending = selectedNotes },
+                                    enabled = hasSelection,
+                                    modifier = Modifier.testTag("vault_batch_delete"),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        null,
+                                        tint = if (hasSelection) MaterialTheme.colorScheme.error else MaxThemeDefaults.semanticColors.textDisabled,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        "Delete",
+                                        color = if (hasSelection) MaterialTheme.colorScheme.error else MaxThemeDefaults.semanticColors.textDisabled,
+                                    )
+                                }
+                            } else {
+                                TextButton(
+                                    onClick = {
+                                        onBatchPin(selectedNotes, !allSelectedPinned)
+                                        clearSelection()
+                                    },
+                                    enabled = hasSelection,
+                                    modifier = Modifier.testTag("vault_batch_pin"),
+                                ) {
+                                    Icon(Icons.Rounded.PushPin, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (allSelectedPinned) "Unpin" else "Pin")
+                                }
+                                TextButton(
+                                    onClick = {
+                                        onBatchArchive(selectedNotes, tabIndex == 0)
+                                        clearSelection()
+                                    },
+                                    enabled = hasSelection,
+                                    modifier = Modifier.testTag("vault_batch_archive"),
+                                ) {
+                                    Icon(
+                                        if (tabIndex == 0) Icons.Rounded.Archive else Icons.Rounded.Unarchive,
+                                        null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (tabIndex == 0) "Archive" else "Unarchive")
+                                }
+                                TextButton(
+                                    onClick = {
+                                        onBatchTrash(selectedNotes)
+                                        clearSelection()
+                                    },
+                                    enabled = hasSelection,
+                                    modifier = Modifier.testTag("vault_batch_trash"),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        null,
+                                        tint = if (hasSelection) MaterialTheme.colorScheme.error else MaxThemeDefaults.semanticColors.textDisabled,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        "Trash",
+                                        color = if (hasSelection) MaterialTheme.colorScheme.error else MaxThemeDefaults.semanticColors.textDisabled,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -372,13 +571,44 @@ fun VaultScreen(
             },
         )
     }
+
+    batchDeletePending?.let { toDelete ->
+        AlertDialog(
+            onDismissRequest = { batchDeletePending = null },
+            title = { Text("Delete ${toDelete.size} notes permanently?") },
+            text = {
+                Text("This permanently deletes the selected recordings, transcripts, and summaries. Any linked reminders will keep working.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onBatchDeleteForever(toDelete)
+                        batchDeletePending = null
+                        clearSelection()
+                    },
+                    modifier = Modifier.testTag("vault_confirm_batch_delete"),
+                ) {
+                    Text("Delete forever", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { batchDeletePending = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VaultNoteCard(
     note: VaultNote,
     isTrash: Boolean,
+    selectionMode: Boolean,
+    isSelected: Boolean,
     onOpen: () -> Unit,
+    onLongPress: () -> Unit,
     onTogglePin: () -> Unit,
     onToggleArchive: () -> Unit,
     onMoveToTrash: () -> Unit,
@@ -387,20 +617,38 @@ private fun VaultNoteCard(
     onRetryAi: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val cs = MaterialTheme.colorScheme
+    val borderColor = if (selectionMode && isSelected) cs.primary else MaxThemeDefaults.semanticColors.border
+    val containerColor = if (selectionMode && isSelected) cs.surfaceContainerHigh else cs.surfaceContainerLow
 
     MaxCard(
-        onClick = onOpen,
-        modifier = Modifier.testTag("vault_note_card_${note.id}"),
+        containerColor = containerColor,
+        borderColor = borderColor,
+        modifier = Modifier
+            .clip(MaterialTheme.shapes.large)
+            .combinedClickable(
+                onClick = onOpen,
+                onLongClick = onLongPress,
+            )
+            .testTag("vault_note_card_${note.id}"),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (note.isPinned) {
+            if (selectionMode) {
+                Icon(
+                    imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                    contentDescription = if (isSelected) "Selected" else "Not selected",
+                    tint = if (isSelected) cs.primary else cs.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+            } else if (note.isPinned) {
                 Icon(
                     imageVector = Icons.Rounded.PushPin,
                     contentDescription = "Pinned",
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = cs.primary,
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -408,75 +656,78 @@ private fun VaultNoteCard(
             Text(
                 text = note.title,
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = cs.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            Spacer(modifier = Modifier.width(6.dp))
             StatusPill(state = note.state)
-            Box {
-                IconButton(
-                    onClick = { menuExpanded = true },
-                    modifier = Modifier.testTag("vault_note_menu_${note.id}"),
-                ) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = "More options")
-                }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                ) {
-                    if (isTrash) {
-                        DropdownMenuItem(
-                            text = { Text("Restore") },
-                            leadingIcon = { Icon(Icons.Rounded.RestoreFromTrash, null) },
-                            onClick = {
-                                menuExpanded = false
-                                onRestore()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Delete forever", color = MaterialTheme.colorScheme.error) },
-                            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
-                            onClick = {
-                                menuExpanded = false
-                                onDeleteForever()
-                            },
-                        )
-                    } else {
-                        DropdownMenuItem(
-                            text = { Text(if (note.isPinned) "Unpin" else "Pin") },
-                            leadingIcon = { Icon(Icons.Rounded.PushPin, null) },
-                            onClick = {
-                                menuExpanded = false
-                                onTogglePin()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(if (note.isArchived) "Unarchive" else "Archive") },
-                            leadingIcon = { Icon(Icons.Rounded.Archive, null) },
-                            onClick = {
-                                menuExpanded = false
-                                onToggleArchive()
-                            },
-                        )
-                        if (note.state == ProcessingState.FAILED || note.state == ProcessingState.NEEDS_NETWORK) {
+            if (!selectionMode) {
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.testTag("vault_note_menu_${note.id}"),
+                    ) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = "More options")
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                    ) {
+                        if (isTrash) {
                             DropdownMenuItem(
-                                text = { Text("Retry AI processing") },
-                                leadingIcon = { Icon(Icons.Rounded.Refresh, null) },
+                                text = { Text("Restore") },
+                                leadingIcon = { Icon(Icons.Rounded.RestoreFromTrash, null) },
                                 onClick = {
                                     menuExpanded = false
-                                    onRetryAi()
+                                    onRestore()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Delete forever", color = cs.error) },
+                                leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = cs.error) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onDeleteForever()
+                                },
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text(if (note.isPinned) "Unpin" else "Pin") },
+                                leadingIcon = { Icon(Icons.Rounded.PushPin, null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onTogglePin()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (note.isArchived) "Unarchive" else "Archive") },
+                                leadingIcon = { Icon(Icons.Rounded.Archive, null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onToggleArchive()
+                                },
+                            )
+                            if (note.state == ProcessingState.FAILED || note.state == ProcessingState.NEEDS_NETWORK) {
+                                DropdownMenuItem(
+                                    text = { Text("Retry AI processing") },
+                                    leadingIcon = { Icon(Icons.Rounded.Refresh, null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onRetryAi()
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Move to trash", color = cs.error) },
+                                leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = cs.error) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onMoveToTrash()
                                 },
                             )
                         }
-                        DropdownMenuItem(
-                            text = { Text("Move to trash", color = MaterialTheme.colorScheme.error) },
-                            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
-                            onClick = {
-                                menuExpanded = false
-                                onMoveToTrash()
-                            },
-                        )
                     }
                 }
             }
@@ -487,7 +738,7 @@ private fun VaultNoteCard(
             Text(
                 text = note.tldr,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = cs.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -499,21 +750,29 @@ private fun VaultNoteCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = TimeFormatters.formatDurationMs(note.durationMs),
-                style = MaxMonoLabel,
-                color = MaterialTheme.colorScheme.primary,
-            )
+            if (note.durationMs > 0L) {
+                Text(
+                    text = TimeFormatters.formatDurationMs(note.durationMs),
+                    style = MaxMonoLabel,
+                    color = cs.primary,
+                )
+            } else if (note.launchRoute == "LIVE_VOICE") {
+                Text(
+                    text = "LIVE VOICE",
+                    style = MaxMonoLabel,
+                    color = cs.primary,
+                )
+            }
             Text(
                 text = TimeFormatters.formatDateTime(note.createdAtMs),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = cs.onSurfaceVariant,
             )
             if (note.hasLinkedAction) {
                 Icon(
                     imageVector = Icons.Rounded.Link,
                     contentDescription = "Has linked reminder or task",
-                    tint = MaterialTheme.colorScheme.tertiary,
+                    tint = cs.tertiary,
                     modifier = Modifier.size(15.dp),
                 )
             }

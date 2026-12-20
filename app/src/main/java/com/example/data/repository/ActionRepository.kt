@@ -10,7 +10,10 @@ import com.example.domain.models.DismissChallenge
 import com.example.domain.models.Priority
 import com.example.domain.models.ReminderAlertMode
 import com.example.domain.models.RepeatRule
+import com.example.domain.models.SubtaskItem
 import com.example.services.alarm_scheduler.AlarmScheduler
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -63,6 +66,7 @@ class ActionRepository(
         customSoundUri: String? = null,
         customSoundTitle: String? = null,
         spokenText: String = "",
+        subtasks: List<SubtaskItem>? = null,
     ): String = withContext(Dispatchers.IO) {
         val nowMs = System.currentTimeMillis()
         val actionId = id ?: UUID.randomUUID().toString()
@@ -89,6 +93,7 @@ class ActionRepository(
             customSoundUri = customSoundUri?.takeIf { it.isNotBlank() },
             customSoundTitle = customSoundTitle?.takeIf { it.isNotBlank() },
             spokenText = spokenText.trim(),
+            subtasksJson = subtasks?.let(::encodeSubtasks) ?: existing?.subtasksJson ?: "[]",
             createdAtMs = existing?.createdAtMs ?: nowMs,
             updatedAtMs = nowMs,
         )
@@ -156,11 +161,25 @@ class ActionRepository(
                     customSoundUri = entity.customSoundUri,
                     customSoundTitle = entity.customSoundTitle,
                     spokenText = entity.spokenText,
+                    subtasks = decodeSubtasks(entity.subtasksJson).map { it.copy(isDone = false) },
                 )
             }
         } else if (updated.isAlarmGrade && updated.dueAtMs != null && updated.dueAtMs > nowMs) {
             alarmScheduler.scheduleForAction(updated.id, updated.dueAtMs)
         }
+    }
+
+    suspend fun toggleSubtask(actionId: String, subtaskId: String) = withContext(Dispatchers.IO) {
+        val entity = actionDao.getActionById(actionId) ?: return@withContext
+        val updatedList = decodeSubtasks(entity.subtasksJson).map { sub ->
+            if (sub.id == subtaskId) sub.copy(isDone = !sub.isDone) else sub
+        }
+        actionDao.updateAction(
+            entity.copy(
+                subtasksJson = encodeSubtasks(updatedList),
+                updatedAtMs = System.currentTimeMillis(),
+            )
+        )
     }
 
     suspend fun rescheduleToTomorrow(actionId: String) = withContext(Dispatchers.IO) {
@@ -231,6 +250,45 @@ class ActionRepository(
         customSoundUri = customSoundUri,
         customSoundTitle = customSoundTitle,
         spokenText = spokenText,
+        subtasks = decodeSubtasks(subtasksJson),
         createdAtMs = createdAtMs,
     )
+
+    companion object {
+        fun encodeSubtasks(subtasks: List<SubtaskItem>): String {
+            val arr = JSONArray()
+            subtasks
+                .map { it.copy(title = it.title.trim()) }
+                .filter { it.title.isNotEmpty() }
+                .forEach { item ->
+                    val obj = JSONObject()
+                    obj.put("id", item.id.ifBlank { UUID.randomUUID().toString() })
+                    obj.put("title", item.title)
+                    obj.put("isDone", item.isDone)
+                    arr.put(obj)
+                }
+            return arr.toString()
+        }
+
+        fun decodeSubtasks(json: String?): List<SubtaskItem> {
+            if (json.isNullOrBlank() || json == "[]") return emptyList()
+            return runCatching {
+                val arr = JSONArray(json)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val title = obj.optString("title").trim()
+                        if (title.isEmpty()) continue
+                        add(
+                            SubtaskItem(
+                                id = obj.optString("id").ifBlank { "sub_$i" },
+                                title = title,
+                                isDone = obj.optBoolean("isDone", false),
+                            )
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+    }
 }
