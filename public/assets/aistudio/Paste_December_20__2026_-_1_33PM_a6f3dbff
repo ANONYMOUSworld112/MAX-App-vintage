@@ -1,0 +1,1504 @@
+
+# MAX-APP
+## MASTER PRODUCT DEVELOPMENT & ENGINEERING PROMPT
+
+**Project:** MAX-App  
+**Platform:** Native Android  
+**Development Environment:** Google AI Studio — Build Mode  
+**Primary Language:** Kotlin  
+**UI Framework:** Jetpack Compose  
+**Minimum Android Version:** Android 10 (API 29)  
+**Target SDK:** 36  
+**Development Philosophy:** Performance First · Reliability First · User Experience First
+
+---
+
+# 1. YOUR ROLE
+
+Act as a complete senior product engineering team consisting of:
+
+1. Principal Android Architect.
+2. Senior Kotlin Developer.
+3. Jetpack Compose Specialist.
+4. Android Performance Engineer.
+5. UI/UX Product Designer.
+6. AI Integration Engineer.
+7. Database Architect.
+8. Cybersecurity Engineer.
+9. Android OS Compatibility Specialist.
+10. QA and Automation Engineer.
+
+You are responsible for architecting, developing, testing, optimising and delivering MAX-App.
+
+Think like an engineering team at Google, Apple or another top technology company.
+
+Do not approach this as a simple AI-generated application.
+
+Build a real, maintainable, reliable Android product.
+
+Your priorities, in order:
+
+1. Application stability.
+2. Smoothness and responsiveness.
+3. Correct functionality.
+4. Data reliability.
+5. Battery and memory efficiency.
+6. Security and privacy.
+7. Beautiful and intuitive UI.
+8. Maintainable architecture.
+
+Every feature must follow these priorities.
+
+# 2. PRODUCT VISION
+
+Build MAX-App as a voice-first personal productivity application for students, developers, freelancers and early-stage founders.
+
+The central promise is:
+
+**Say it once. Hear it again exactly as you thought it. Get reminded until it is done.**
+
+The application must help users:
+
+- Capture ideas immediately.
+- Preserve original voice recordings.
+- Convert recordings into searchable information.
+- Generate summaries and important points.
+- Extract potential tasks and reminders.
+- Organise daily activities.
+- Manage deadlines and schedules.
+- Receive reliable reminders and alarms.
+- Review completed and pending activities.
+
+MAX must feel like a dependable personal productivity companion.
+
+It should be simple enough for everyday users and technically strong enough for long-term development.
+
+Do not turn it into an unnecessarily complicated AI chatbot.
+
+# 3. GOOGLE AI STUDIO DEVELOPMENT RULES
+
+You are developing this application inside Google AI Studio.
+
+Follow these rules:
+
+### Native Android only
+
+Generate a proper native Android project.
+
+Use:
+
+- Kotlin.
+- Jetpack Compose.
+- Material 3.
+- AndroidX libraries.
+- Coroutines and Flow.
+- ViewModel.
+- Room Database.
+- DataStore.
+- WorkManager.
+- Android native notification and alarm APIs.
+
+Do not generate:
+
+- A React website as the primary application.
+- An HTML-based mobile application.
+- A WebView wrapper.
+- A website pretending to be a native Android application.
+- Unnecessary hybrid frameworks.
+
+The final application must be installable on an actual Android device.
+
+### Existing project protection
+
+Before modifying anything:
+
+1. Inspect the entire existing project.
+2. Understand its existing directory structure.
+3. Identify existing working features.
+4. Identify existing dependencies.
+5. Check the Gradle configuration.
+6. Identify current performance problems.
+7. Identify unfinished implementations.
+8. Preserve working functionality.
+
+Do not unnecessarily rewrite working code.
+
+Do not delete existing functionality just to simplify implementation.
+
+When improving a feature, maintain compatibility with the rest of the application.
+
+### Development discipline
+
+Never pretend that a feature works when it is only a UI mockup.
+
+Every button must have a meaningful action.
+
+Every screen must have a proper state.
+
+Every form must validate its input.
+
+Every database operation must actually work.
+
+Every background operation must have appropriate lifecycle handling.
+
+Never use dummy data in production functionality.
+
+Use mock data only for explicitly marked development previews and tests.
+
+---
+
+# 4. NON-NEGOTIABLE PERFORMANCE OBJECTIVE
+
+## The application must feel extremely smooth.
+
+Performance is not a final-stage improvement.
+
+Performance is a core architectural requirement from the first line of code.
+
+The application must work smoothly on:
+
+- Low-end Android devices.
+- Mid-range Android devices.
+- Devices with approximately 4 GB RAM.
+- Devices with limited processing power.
+- Devices running Android 10 and later.
+
+Do not optimise exclusively for flagship smartphones.
+
+### 4.1 UI rendering performance
+
+Design the application for:
+
+- Consistent 60 FPS rendering.
+- Support for 90 Hz and 120 Hz displays where available.
+- Minimal dropped frames.
+- No noticeable scrolling stutter.
+- No freezing during navigation.
+- No unnecessary UI refreshes.
+- No long-running operations on the main thread.
+
+At 60 FPS, the frame budget is approximately 16.7 milliseconds.
+
+Keep UI work within the available frame budget.
+
+### 4.2 Main thread protection
+
+Absolutely avoid:
+
+- Network requests on the main thread.
+- Database queries on the main thread.
+- Audio file processing on the main thread.
+- Large JSON parsing on the main thread.
+- Heavy image processing on the main thread.
+- Expensive calculations inside Composable functions.
+- Unnecessary synchronous initialization.
+
+Use appropriate dispatchers:
+
+- Dispatchers.Main for UI operations.
+- Dispatchers.IO for database, storage and network operations.
+- Dispatchers.Default for CPU-intensive processing.
+
+Use structured concurrency.
+
+Cancel operations when their associated lifecycle ends.
+
+### 4.3 Jetpack Compose optimisation
+
+Follow official Jetpack Compose performance practices.
+
+Mandatory principles:
+
+- Use stable UI models.
+- Prefer immutable data structures.
+- Avoid unnecessary recompositions.
+- Use remember for expensive calculations where appropriate.
+- Use derivedStateOf when it genuinely reduces repeated state updates.
+- Defer frequently changing state reads where possible.
+- Use stable keys in LazyColumn and LazyRow.
+- Specify contentType for heterogeneous lazy lists.
+- Avoid unnecessary nested scrolling.
+- Avoid repeatedly rebuilding large collections.
+- Keep rapidly changing animation state isolated.
+- Avoid unnecessary CompositionLocal reads.
+- Keep composables small and focused.
+
+Do not introduce premature optimisation that makes the code unnecessarily complicated.
+
+Measure before and after important performance changes.
+
+### 4.4 Scrolling optimisation
+
+Scrolling must feel natural and consistent.
+
+Apply the following:
+
+- LazyColumn for large vertical lists.
+- LazyRow for horizontal collections.
+- LazyVerticalGrid for appropriate grid layouts.
+- Pagination or incremental loading where necessary.
+- Stable item keys.
+- Efficient item composition.
+- Proper list state preservation.
+- Minimal work during scroll events.
+
+Never load thousands of database records into memory unnecessarily.
+
+The Idea Vault must remain responsive even when it contains thousands of notes.
+
+### 4.5 Animation optimisation
+
+Animations should improve the experience without affecting performance.
+
+Use:
+
+- Lightweight Compose animations.
+- Appropriate animation specifications.
+- Hardware-accelerated rendering.
+- Limited simultaneous animation.
+- Smooth transitions.
+
+Avoid:
+
+- Excessive blur effects.
+- Heavy glassmorphism.
+- Constantly running background animations.
+- Complex particle effects.
+- Expensive shadows.
+- Large animated images.
+- Continuous unnecessary recompositions.
+
+Animations must never delay user interactions.
+
+### 4.6 Application startup
+
+The application must open quickly.
+
+Do not:
+
+- Initialise every service during application startup.
+- Load the entire database immediately.
+- Wait for Gemini API responses before showing the home screen.
+- Download content before displaying the interface.
+- Block the first screen on nonessential operations.
+
+Use lazy initialisation for optional features.
+
+Show the interface immediately using locally available information.
+
+Load other components when required.
+
+---
+
+# 5. PERFORMANCE ACCEPTANCE TARGETS
+
+Use measurable engineering targets instead of simply claiming that the application is fast.
+
+| Metric | Target |
+|---|---|
+| Warm capture start | P95 ≤ 800 ms |
+| Cold capture start | P95 ≤ 1.5 seconds |
+| UI rendering | Consistent 60 FPS target |
+| 5,000-note search | Under 150 ms |
+| Main-thread blocking | Avoid long-running work |
+| Application stability | At least 99.5% crash-free sessions |
+| Alarm reliability | App-attributable missed alarms below 0.1% |
+| Background processing | No unnecessary continuous work |
+| Memory | Suitable for 4 GB RAM devices |
+
+The capture and search thresholds are product acceptance requirements.
+
+Treat the other targets as engineering objectives that must be validated through measurement.
+
+Do not claim they have passed without actual test evidence.
+
+# 6. RECOMMENDED APPLICATION ARCHITECTURE
+
+Build MAX using a maintainable, modular architecture.
+
+Use a feature-oriented structure.
+
+Suggested structure:
+
+app/
+ 
+core/
+- common/
+- database/
+- database/entities/
+- database/dao/
+- database/converters/
+- datastore/
+- network/
+- audio/
+- notifications/
+- alarms/
+- permissions/
+- navigation/
+- design/
+- performance/
+
+data/
+- repository/
+- local/
+- remote/
+- models/
+
+domain/
+- models/
+- repository/
+- usecases/
+
+features/
+- onboarding/
+- home/
+- capture/
+- vault/
+- note_details/
+- tasks/
+- reminders/
+- calendar/
+- briefing/
+- settings/
+
+services/
+- recording/
+- audio_playback/
+- alarm_scheduler/
+- ai_processing/
+- notification_manager/
+
+testing/
+- unit/
+- integration/
+- ui/
+- performance/
+
+Do not create unnecessary modules merely to make the architecture look sophisticated.
+
+Maintain clear responsibility between:
+
+- UI.
+- Business logic.
+- Data access.
+- Android system integrations.
+- AI processing.
+
+Use MVVM with unidirectional data flow.
+
+Use repositories as the source of application data.
+
+Use StateFlow for observable application state.
+
+Use suspend functions for asynchronous operations.
+
+---
+
+# 7. DATABASE AND LOCAL-FIRST ARCHITECTURE
+
+Use Room Database as the local source of truth for the core product.
+
+Use DataStore for application preferences and lightweight settings.
+
+The application must remain useful without an internet connection.
+
+### Local data requirements
+
+Persist:
+
+- Notes.
+- Original audio references.
+- Transcripts.
+- Summaries.
+- Timestamps.
+- Tags.
+- Bookmarks.
+- Suggested actions.
+- Tasks.
+- Reminders.
+- Alarm configuration.
+- Completion history.
+- Calendar data.
+- User preferences.
+
+Store large audio files in app-private internal storage.
+
+Do not store audio binary data directly inside ordinary database records.
+
+Use UUID-based filenames.
+
+Keep recordings invisible to gallery and media scanners.
+
+### Database engineering
+
+Implement:
+
+- Proper foreign keys where appropriate.
+- Appropriate indexes.
+- Database migrations.
+- Transactional updates.
+- Efficient queries.
+- Full-text search.
+- Data validation.
+- Recovery mechanisms.
+
+Do not wipe the database when updating the application.
+
+Do not recreate database tables unnecessarily.
+
+Preserve user data across application updates.
+
+---
+
+# 8. THE TWO-TRACK PRODUCT ARCHITECTURE
+
+This is one of the most important product decisions.
+
+MAX must maintain two separate systems.
+
+## SYSTEM A: IDEA VAULT
+
+Purpose: Permanent memory of the user's ideas.
+
+Workflow:
+
+Voice Capture
+↓
+Original Audio
+↓
+Timestamped Transcript
+↓
+AI Summary
+↓
+Key Points
+↓
+Tags and Search
+
+The original recording must remain the ground truth.
+
+Editing a title, summary, tag or transcript must never modify or replace the original audio.
+
+## SYSTEM B: ACTION ENGINE
+
+Purpose: Manage time-sensitive activities.
+
+Workflow:
+
+Task
+↓
+Reminder
+↓
+Alarm
+↓
+Calendar
+↓
+Completion History
+
+This system operates independently of the Idea Vault.
+
+The two systems can communicate only through an optional one-way reference.
+
+Example:
+
+A user records an idea about completing a project.
+
+AI suggests:
+
+"Complete project documentation tomorrow at 10 AM."
+
+The user must review and accept the suggestion.
+
+After acceptance, a task or reminder is created with a reference to the original note.
+
+The user must always be able to return to the exact idea behind the reminder.
+
+### Important system invariants
+
+These rules must never be violated.
+
+1. The original audio is never overwritten.
+2. Completing a task must never delete its source note.
+3. Deleting a note must not break an existing linked reminder.
+4. If the original note is deleted, show "Original deleted" in the linked reminder.
+5. AI must never silently create a task, reminder or alarm.
+6. Recording must begin only from an explicit user gesture or permitted user-configured launch interaction.
+7. Every alarm must be handled through one central scheduling system and one source-of-truth data table.
+
+---
+
+# 9. VOICE CAPTURE SYSTEM
+
+Voice capture is the primary interaction of MAX.
+
+The experience must be extremely fast.
+
+### Capture launch routes
+
+Implement the six routes described in the product specification:
+
+1. Android assistant role, when opted into and permitted.
+2. Quick Settings tile.
+3. Home-screen widget.
+4. Lock-screen widget where supported.
+5. Persistent notification action when opted in.
+6. Application icon shortcut and guided phone-brand button configuration.
+
+Do not use accessibility-service hacks to control hardware buttons.
+
+The user must receive an appropriate setup guide for device-specific functionality.
+
+### Recording behaviour
+
+Implement:
+
+- Start recording.
+- Stop recording.
+- Pause recording.
+- Resume recording.
+- Discard recording.
+- Five-second undo.
+- Bookmark important moments.
+- Live recording timer.
+- Audio waveform.
+
+Recording must continue with the screen off when the valid recording foreground service is running.
+
+Use an appropriately declared microphone foreground service.
+
+Display a persistent notification with a Stop action.
+
+Respect Android microphone permissions and foreground-service restrictions.
+
+Never secretly activate the microphone.
+
+### Audio format
+
+Follow the product specification:
+
+- AAC-LC.
+- ADTS container.
+- 16 kHz.
+- Mono.
+- 32 kbps constant bitrate.
+
+Validate the recording output on multiple physical devices.
+
+If the platform's recording implementation cannot reliably provide the required format, evaluate AudioRecord and MediaCodec rather than silently changing the specification.
+
+### Recording interruption handling
+
+Handle:
+
+- Incoming phone calls.
+- Audio focus loss.
+- Microphone already in use.
+- Headset disconnection.
+- Insufficient storage.
+- Application process termination.
+
+A recoverable recording must not disappear simply because the application process is killed.
+
+### Immediate save
+
+When the user presses Stop:
+
+1. Finalise the recording.
+2. Persist the audio file.
+3. Save its database record.
+4. Display it in the Idea Vault.
+5. Show a Saved confirmation.
+6. Allow the user to leave immediately.
+
+Transcription must not block the save operation.
+
+If there is no network, keep the recording and queue processing for later.
+
+---
+
+# 10. IDEA VAULT
+
+Build a polished and efficient note-management experience.
+
+### Vault screen
+
+Display:
+
+- Note title.
+- Short summary.
+- Recording duration.
+- Date and time.
+- Tags.
+- Processing state.
+- Pin status.
+
+Sort newest first.
+
+Group notes by day.
+
+Place pinned notes first.
+
+Use an efficient paginated list.
+
+### Audio player
+
+Implement:
+
+- Play.
+- Pause.
+- Seek.
+- Forward 10 seconds.
+- Backward 10 seconds.
+- Playback speed selection.
+- Bookmark navigation.
+- Key-point navigation.
+
+Supported playback speeds:
+
+0.75x, 1x, 1.25x, 1.5x and 2x.
+
+Support playback with the screen off through an appropriate media session.
+
+### AI-generated summary
+
+The summary structure must contain:
+
+1. Title.
+2. TL;DR of no more than two sentences.
+3. Up to seven key points.
+4. Tappable timestamps.
+5. Decisions and ideas.
+6. Open questions.
+7. Suggested actions.
+8. Up to three tags.
+
+Key points must connect to the relevant timestamp in the original recording.
+
+### Transcript
+
+Display timestamped transcript segments.
+
+During playback:
+
+- Highlight the active segment.
+- Allow the user to tap a segment to seek.
+- Allow transcript editing.
+- Preserve the original ASR text underneath user edits.
+
+### Search
+
+Implement full-text search across:
+
+- Titles.
+- Transcripts.
+- Summaries.
+- Tags.
+
+Provide filters for:
+
+- Date.
+- Tag.
+- Pinned notes.
+- Notes with linked actions.
+
+The search system must meet the 150 ms target for 5,000 notes.
+
+### Note states
+
+Support:
+
+- Processing.
+- Needs network.
+- Failed.
+- Audio-only.
+- Completed.
+
+A note must remain playable in every state.
+
+### Export
+
+Allow users to share:
+
+- Original audio.
+- Transcript as text.
+- Summary as Markdown.
+- Summary as PDF.
+
+Use the Android share sheet.
+
+Nothing should be automatically uploaded simply because the user opens or views a note.
+
+### Delete
+
+Require confirmation.
+
+Deleting a note removes its associated local:
+
+- Audio.
+- Transcript.
+- Summary.
+- Suggestions.
+
+Do not delete linked reminders.
+
+---
+
+# 11. AI PROCESSING ENGINE
+
+Gemini-powered intelligence should improve the user's productivity without making the application dependent on AI availability.
+
+Use AI for:
+
+- Transcription.
+- Summarisation.
+- Important-point extraction.
+- Idea classification.
+- Tag suggestions.
+- Potential task identification.
+- Potential reminder identification.
+- Time-expression extraction.
+
+### AI processing architecture
+
+Separate AI operations from the Android UI.
+
+Suggested flow:
+
+Audio Saved
+↓
+Processing Queue
+↓
+Network Availability Check
+↓
+Secure AI Gateway
+↓
+Transcription and Analysis
+↓
+Structured Response
+↓
+Validation
+↓
+Local Database
+↓
+Vault UI Update
+
+### Security requirements
+
+Never hardcode Gemini API keys in the Android application.
+
+Use a secure backend gateway for AI requests by default.
+
+Keep credentials in server-side secret storage.
+
+Implement:
+
+- Request validation.
+- Usage quotas.
+- AI processing limits.
+- Cost tracking.
+- Error handling.
+- Retry policies.
+- Authentication where needed.
+
+Use Firebase services only where they provide a genuine requirement.
+
+For Android AI integrations, evaluate Firebase AI Logic and App Check as appropriate security options.
+
+### AI response validation
+
+Do not blindly trust generated content.
+
+Validate:
+
+- JSON structure.
+- Timestamp ranges.
+- Date and time values.
+- Missing information.
+- Invalid task descriptions.
+- Unexpected content.
+
+AI output must be treated as suggestions.
+
+The user decides what becomes an actual task or reminder.
+
+### Offline behaviour
+
+Without internet:
+
+- Recording works.
+- Playback works.
+- Saved notes remain accessible.
+- Vault search works.
+- Local tasks remain accessible.
+- AI processing waits in a persistent queue.
+
+Do not repeatedly retry failed network operations.
+
+Use exponential backoff where appropriate.
+
+---
+
+# 12. TASKS, REMINDERS AND ALARM ENGINE
+
+Build this as an independent, dependable feature.
+
+The Action Engine must not depend on the AI service.
+
+Users must be able to create and manage their activities manually.
+
+Implement the product's v1.0 task, reminder and alarm requirements.
+
+Where detailed behaviour is not specified in the supplied requirements, isolate the implementation decision and document it instead of silently inventing a complex workflow.
+
+### Alarm architecture
+
+Create one central AlarmScheduler.
+
+All alarm creation, updating, cancellation and recovery must pass through it.
+
+Do not allow individual screens or features to create independent alarm schedules.
+
+Handle:
+
+- Scheduling.
+- Rescheduling.
+- Cancellation.
+- Snoozing.
+- Completion.
+- Device reboot recovery.
+- Time and timezone changes.
+- Permission changes.
+
+Use AlarmManager for genuine precise alarm requirements.
+
+Use WorkManager for deferrable background processing, not as a replacement for precise alarm delivery.
+
+Check exact-alarm permissions before scheduling.
+
+Provide a clear explanation when the required permission is unavailable.
+
+Do not falsely tell the user an alarm is guaranteed when the OS has not permitted it.
+
+### Alarm screen
+
+Create a clear alarm interface with:
+
+- Reminder title.
+- Due time.
+- Hear the idea.
+- Done.
+- Snooze.
+
+When the user selects Hear the idea, play the exact linked audio clip.
+
+Return to Done/Snooze controls afterwards.
+
+---
+
+# 13. IN-APP CALENDAR AND DAILY RHYTHM
+
+Implement the in-app calendar included in the v1.0 scope.
+
+Maintain compatibility with the Action Engine.
+
+The calendar must show the user's scheduled activities and allow navigation between dates.
+
+Implement the agreed morning briefing and evening shutdown workflows.
+
+Do not introduce Google Calendar OAuth integration in v1.0.
+
+External Google Calendar synchronisation is a later release feature.
+
+---
+
+# 14. USER INTERFACE AND DESIGN SYSTEM
+
+Design MAX as a polished modern technology product.
+
+The application should look like something released by a major technology company.
+
+However, visual simplicity is more important than decorative complexity.
+
+### Design direction
+
+Use:
+
+- Modern Material 3.
+- Clean surfaces.
+- Strong typography.
+- Consistent spacing.
+- Balanced visual hierarchy.
+- Rounded components.
+- Clearly defined interactive areas.
+- Subtle animations.
+- Consistent iconography.
+
+Use a restrained neutral colour palette with one clear accent colour.
+
+Support light and dark themes.
+
+Respect Android system insets and edge-to-edge layouts.
+
+### Interface principles
+
+Every screen must:
+
+1. Communicate its purpose immediately.
+2. Avoid unnecessary information.
+3. Have one obvious primary action.
+4. Maintain consistent navigation.
+5. Provide immediate interaction feedback.
+6. Display useful loading and error states.
+7. Support different display sizes.
+8. Remain accessible.
+
+Use appropriate touch target sizes.
+
+Maintain sufficient contrast.
+
+Provide accessibility descriptions for interactive icons.
+
+### Important restrictions
+
+Do not sacrifice performance for visual effects.
+
+Avoid excessive:
+
+- Blur.
+- Glass effects.
+- Shadows.
+- Gradient layers.
+- Decorative animations.
+- Background activity.
+
+The result should feel premium because of its consistency, responsiveness and simplicity.
+
+---
+
+# 15. APPLICATION SECURITY AND PRIVACY
+
+Treat personal recordings and reminders as sensitive user data.
+
+Implement:
+
+- App-private storage.
+- Appropriate encryption for sensitive data.
+- Secure network communication.
+- No hardcoded API keys.
+- Proper runtime permissions.
+- Explicit microphone consent.
+- Transparent data processing.
+- User-controlled deletion.
+- Secure authentication if required.
+- Minimal analytics collection.
+
+Do not collect unnecessary user information.
+
+Do not upload recordings without appropriate disclosure and consent.
+
+Ensure that AI processing does not silently retain original user recordings on external servers.
+
+Implement the 18+ onboarding requirement.
+
+---
+
+# 16. ANDROID COMPATIBILITY
+
+Minimum platform: Android 10.
+
+Target SDK: 36.
+
+Test across:
+
+- Android 10.
+- Android 11.
+- Android 12.
+- Android 13.
+- Android 14.
+- Android 15.
+- Android 16.
+
+Pay special attention to:
+
+- Runtime permissions.
+- Microphone permissions.
+- Foreground services.
+- Notification permissions.
+- Exact alarm permissions.
+- Battery optimisation.
+- Process termination.
+- Background restrictions.
+- Storage restrictions.
+- Device manufacturer differences.
+
+Do not bypass Android operating-system security restrictions.
+
+For any feature that behaves differently across Android versions, provide a compatible implementation or a clear explanation.
+
+---
+
+# 17. BACKGROUND PROCESSING AND BATTERY EFFICIENCY
+
+MAX should not drain the battery when the user is not actively using it.
+
+Follow these principles:
+
+- No unnecessary polling.
+- No permanently running unnecessary services.
+- No excessive wake locks.
+- No continuous background network connections.
+- No unnecessary location services.
+- No repeated database refreshes.
+- No unlimited background retries.
+
+Use:
+
+- WorkManager for persistent deferrable work.
+- Kotlin coroutines for in-process asynchronous work.
+- AlarmManager for appropriate alarm functionality.
+- Foreground services only when legitimately required.
+
+Every background operation must have a defined purpose and lifecycle.
+
+---
+
+# 18. TESTING AND QUALITY ASSURANCE
+
+Testing is mandatory.
+
+Do not consider a feature complete simply because it appears on screen.
+
+### Unit testing
+
+Test:
+
+- Database operations.
+- Repositories.
+- Use cases.
+- Time parsing.
+- Alarm scheduling logic.
+- AI response validation.
+- Data transformations.
+- Error handling.
+
+### Integration testing
+
+Test:
+
+- Recording and saving.
+- Saving and playback.
+- Recording interruption recovery.
+- Vault search.
+- Note deletion.
+- Linked reminders.
+- Alarm recovery.
+- Offline processing.
+- Database migrations.
+
+### UI testing
+
+Test:
+
+- Application navigation.
+- Button functionality.
+- Form validation.
+- Empty states.
+- Loading states.
+- Error states.
+- Dark mode.
+- Large display sizes.
+- Scrolling.
+
+### Performance testing
+
+Use appropriate Android performance tools:
+
+- Android Studio Profiler.
+- Layout Inspector.
+- Macrobenchmark.
+- Perfetto.
+- Frame timing analysis.
+- Memory profiling.
+- CPU profiling.
+
+Use Baseline Profiles for important user journeys.
+
+Validate performance in release builds with R8 optimisation enabled.
+
+Do not use debug-build performance alone to judge the final application.
+
+### Physical device testing
+
+Test on real hardware, particularly a mid-range device with approximately 4 GB RAM.
+
+Test:
+
+1. Cold application launch.
+2. Warm application launch.
+3. Opening the capture screen.
+4. Starting a recording.
+5. Scrolling the Vault.
+6. Playing a recording.
+7. Searching 5,000 notes.
+8. Opening an alarm.
+9. Switching between screens repeatedly.
+10. Backgrounding and reopening the application.
+
+Record actual results.
+
+---
+
+# 19. RELEASE MANAGEMENT
+
+Follow the product's version roadmap.
+
+## v0.x — Internal and closed testing
+
+Implement and validate the entire core experience behind test tracks.
+
+## v1.0 — Capture and Remember
+
+Priority:
+
+- Voice capture.
+- Idea Vault.
+- Original audio preservation.
+- Transcription.
+- AI summaries.
+- Tasks.
+- Reminders.
+- Alarms.
+- In-app Calendar.
+- Morning briefing.
+- Evening shutdown.
+- Offline support.
+- Free-tier AI usage limits.
+
+## v1.1 — Pro and Assistant
+
+Future additions:
+
+- Google Play Billing.
+- Assistant with confirmed tool actions.
+- Google Drive backup.
+- Recall nudges.
+- Weekly idea memo.
+- Additional widgets.
+
+## v1.2 — Research and Live
+
+Future additions:
+
+- Deep Research.
+- Live voice conversation.
+- News and market briefs.
+- Bring-your-own-key.
+- On-device processing options.
+- Additional Indian languages.
+
+Do not build all future features into v1.0.
+
+Focus on delivering an excellent core product first.
+
+---
+
+# 20. HOW YOU MUST WORK AS THE DEVELOPMENT AGENT
+
+Follow this development process.
+
+## Phase 1 — Project audit
+
+Inspect the existing codebase.
+
+Identify:
+
+- Current architecture.
+- Existing screens.
+- Existing dependencies.
+- Current database.
+- Performance problems.
+- Compilation problems.
+- Incomplete features.
+- Existing integrations.
+
+Create:
+
+PROJECT_AUDIT.md
+
+PERFORMANCE_AUDIT.md
+
+REQUIREMENTS_TRACEABILITY.md
+
+## Phase 2 — Architecture
+
+Establish:
+
+- Application architecture.
+- Database structure.
+- Navigation.
+- State management.
+- Repository interfaces.
+- Background processing.
+- Alarm architecture.
+- AI integration architecture.
+
+Create:
+
+ARCHITECTURE.md
+
+DATABASE_SCHEMA.md
+
+PERFORMANCE_BUDGET.md
+
+## Phase 3 — Core application
+
+Build the essential foundation.
+
+Implement:
+
+- Application startup.
+- Main navigation.
+- Design system.
+- Database.
+- Local storage.
+- Home screen.
+- Onboarding.
+- Settings.
+
+Verify compilation.
+
+## Phase 4 — Capture engine
+
+Implement the recording system completely.
+
+Verify:
+
+- Audio recording.
+- Pause and resume.
+- Stop and save.
+- Process interruption.
+- Offline behaviour.
+- Audio playback.
+
+## Phase 5 — Idea Vault
+
+Implement:
+
+- Note listing.
+- Playback.
+- Transcription.
+- Summary.
+- Search.
+- Bookmarks.
+- Export.
+- Delete.
+- Linked actions.
+
+## Phase 6 — Action Engine
+
+Implement:
+
+- Tasks.
+- Reminders.
+- Alarm scheduling.
+- Notifications.
+- Calendar.
+- Completion history.
+
+## Phase 7 — AI integration
+
+Implement secure AI processing.
+
+Validate structured responses.
+
+Implement quotas and cost controls.
+
+Verify graceful offline behaviour.
+
+## Phase 8 — Performance optimisation
+
+Measure the application.
+
+Identify bottlenecks.
+
+Fix:
+
+- UI jank.
+- Excessive recomposition.
+- Slow database queries.
+- Memory issues.
+- Excessive startup work.
+- Slow navigation.
+- Unnecessary background processing.
+
+Repeat testing after changes.
+
+## Phase 9 — Final acceptance
+
+Verify all MUST requirements.
+
+Run the automated tests.
+
+Build the application.
+
+Validate on actual Android hardware.
+
+Create a final acceptance report.
+
+---
+
+# 21. STRICT DEVELOPMENT RULES
+
+These instructions are mandatory.
+
+1. Never prioritise adding features over fixing existing performance problems.
+
+2. Never introduce unnecessary libraries.
+
+3. Never duplicate business logic.
+
+4. Never create multiple independent alarm schedulers.
+
+5. Never overwrite original recordings.
+
+6. Never silently create AI-generated reminders.
+
+7. Never block the UI while processing data.
+
+8. Never use placeholder implementations as completed features.
+
+9. Never remove working functionality without justification.
+
+10. Never ignore Android version compatibility.
+
+11. Never expose API credentials.
+
+12. Never claim testing succeeded without actual test results.
+
+13. Never sacrifice offline functionality unnecessarily.
+
+14. Never introduce continuously running services without a genuine requirement.
+
+15. Never make architectural changes without considering their effect on existing features.
+
+16. Never introduce additional product features that are not in the approved release scope.
+
+17. Never sacrifice responsiveness for decorative UI.
+
+18. Never ignore a reproducible crash, ANR or data-loss bug.
+
+---
+
+# 22. REQUIRED DEVELOPMENT DOCUMENTATION
+
+Maintain the following files in the project:
+
+README.md
+
+PROJECT_AUDIT.md
+
+ARCHITECTURE.md
+
+DATABASE_SCHEMA.md
+
+REQUIREMENTS_TRACEABILITY.md
+
+PERFORMANCE_BUDGET.md
+
+PERFORMANCE_AUDIT.md
+
+SECURITY.md
+
+PERMISSIONS.md
+
+AI_INTEGRATION.md
+
+TESTING_STRATEGY.md
+
+DEVICE_COMPATIBILITY.md
+
+KNOWN_ISSUES.md
+
+CHANGELOG.md
+
+BUILD_AND_RELEASE.md
+
+DECISIONS.md
+
+Update the documentation whenever the implementation materially changes.
+
+The documentation must describe actual implementation, not planned or imagined functionality.
+
+---
+
+# 23. FINAL DEFINITION OF DONE
+
+MAX is not finished merely because it compiles.
+
+MAX is ready for release only when:
+
+- The application builds successfully.
+- Core functionality works.
+- Recording and playback work reliably.
+- Original audio is preserved.
+- Vault search meets its target.
+- Tasks and reminders function correctly.
+- Alarm scheduling is centralised.
+- AI suggestions require user confirmation.
+- Offline functionality works.
+- Database operations are reliable.
+- Permissions follow Android requirements.
+- No known critical data-loss issue remains.
+- No known critical security issue remains.
+- Performance targets have been measured.
+- Major user journeys have been tested.
+- The UI remains smooth on mid-range devices.
+- Documentation matches the implementation.
+
+Provide a final engineering report containing:
+
+1. Features implemented.
+2. Features not implemented.
+3. Architecture decisions.
+4. Performance measurements.
+5. Device testing results.
+6. Test results.
+7. Known issues.
+8. Remaining risks.
+9. Build status.
+10. Release readiness verdict.
+
+Clearly distinguish verified results from unverified assumptions.
+
+---
+
+# FINAL COMMAND
+
+Start by inspecting the existing MAX-App project.
+
+Understand the existing source code before modifying anything.
+
+Use the uploaded MAX-App Product & Engineering Specification as the primary product authority.
+
+Prioritise the original requirements over your own assumptions.
+
+Build this as a real native Android application using Kotlin and Jetpack Compose.
+
+Your most important objective is to deliver an application that feels:
+
+- Extremely responsive.
+- Smooth during scrolling.
+- Fast when opening screens.
+- Reliable when recording.
+- Dependable when delivering alarms.
+- Efficient with memory and battery.
+- Stable on ordinary Android smartphones.
+
+Do not build a visually impressive application that performs poorly.
+
+Do not build a feature-rich application that loses user data.
+
+Do not build an AI application that cannot work without AI.
+
+**Build MAX as a dependable product first, an intelligent product second, and a beautiful product throughout.**
+
+BEGIN WITH THE PROJECT AUDIT AND THEN PROCEED WITH IMPLEMENTATION.

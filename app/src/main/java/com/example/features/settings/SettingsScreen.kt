@@ -1,0 +1,854 @@
+package com.example.features.settings
+
+import android.app.Activity
+import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.example.core.common.DeviceManufacturerHelper
+import com.example.core.common.TimeFormatters
+import com.example.core.datastore.MaxUserPreferences
+import com.example.core.datastore.NotificationAlertMode
+import com.example.core.datastore.ReplyLanguage
+import com.example.core.datastore.ThemeMode
+import com.example.core.design.MaxCard
+import com.example.core.notifications.MaxAlertTtsPlayer
+import com.example.domain.models.AlarmHealthStatus
+import com.example.ui.theme.MaxMonoLabel
+import com.example.ui.theme.MaxThemeDefaults
+import androidx.compose.material3.OutlinedTextField
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    prefs: MaxUserPreferences,
+    alarmHealth: AlarmHealthStatus,
+    totalAudioBytes: Long,
+    onThemeModeChange: (ThemeMode) -> Unit,
+    onReplyLanguageChange: (ReplyLanguage) -> Unit,
+    onMorningBriefingEnabledChange: (Boolean) -> Unit,
+    onMorningBriefingTimeChange: (Int, Int) -> Unit,
+    onEveningShutdownEnabledChange: (Boolean) -> Unit,
+    onEveningShutdownTimeChange: (Int, Int) -> Unit,
+    onDefaultAlertModeChange: (NotificationAlertMode) -> Unit,
+    onDefaultNotificationSoundChange: (String?, String) -> Unit,
+    onReadBriefingsAloudChange: (Boolean) -> Unit,
+    onTtsSpeechRateChange: (Float) -> Unit,
+    onAiEnabledChange: (Boolean) -> Unit,
+    onPersistentNotifChange: (Boolean) -> Unit,
+    onScheduleTestAlarm: () -> Unit,
+    onRefreshHealth: () -> Unit,
+    onOpenMemoryManager: () -> Unit = {},
+    onBack: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val oem = remember { DeviceManufacturerHelper.getGuidance() }
+    var testAlarmMessage by remember { mutableStateOf<String?>(null) }
+    var editingTimeFor by remember { mutableStateOf<String?>(null) } // "morning" or "evening"
+    var previewText by remember { mutableStateOf("Time for your MAX reminder.") }
+    var isPreviewPlaying by remember { mutableStateOf(false) }
+    val semantics = MaxThemeDefaults.semanticColors
+
+    val ringtonePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            @Suppress("DEPRECATION")
+            val pickedUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+            } else {
+                result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            }
+            if (pickedUri == null) {
+                onDefaultNotificationSoundChange(null, "System default")
+            } else {
+                val title = MaxAlertTtsPlayer.resolveSoundTitle(context, pickedUri)
+                onDefaultNotificationSoundChange(pickedUri.toString(), title)
+            }
+        }
+    }
+
+    val audioFilePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { pickedUri ->
+        if (pickedUri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    pickedUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            val title = MaxAlertTtsPlayer.resolveSoundTitle(context, pickedUri)
+            onDefaultNotificationSoundChange(pickedUri.toString(), title)
+        }
+    }
+
+    if (onBack != null) {
+        BackHandler {
+            MaxAlertTtsPlayer.stopAll()
+            onBack()
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) onRefreshHealth()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            MaxAlertTtsPlayer.stopAll()
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 720.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "settings_title") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (onBack != null) {
+                        OutlinedButton(onClick = onBack, modifier = Modifier.testTag("settings_back_button")) {
+                            Text("Done")
+                        }
+                    }
+                }
+            }
+
+            // Theme
+            item(key = "theme") {
+                MaxCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Palette, null, tint = MaterialTheme.colorScheme.primary)
+                        Text("Appearance", style = MaterialTheme.typography.titleMedium)
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val modes = ThemeMode.entries
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        modes.forEachIndexed { idx, mode ->
+                            SegmentedButton(
+                                shape = SegmentedButtonDefaults.itemShape(idx, modes.size),
+                                selected = prefs.themeMode == mode,
+                                onClick = { onThemeModeChange(mode) },
+                                modifier = Modifier.testTag("settings_theme_${mode.name.lowercase()}"),
+                            ) {
+                                Text(mode.name.lowercase().replaceFirstChar { it.uppercase() })
+                            }
+                        }
+                    }
+                }
+            }
+
+            // AI Reply Language
+            item(key = "reply_language") {
+                MaxCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Translate, null, tint = MaterialTheme.colorScheme.primary)
+                        Column {
+                            Text("AI reply language", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "App UI stays in English; Gemini replies use your chosen language.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ReplyLanguage.entries.forEach { lang ->
+                            FilterChip(
+                                selected = prefs.replyLanguage == lang,
+                                onClick = { onReplyLanguageChange(lang) },
+                                label = { Text(lang.label) },
+                                modifier = Modifier.testTag("settings_lang_${lang.name.lowercase()}"),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Daily Rhythm opt-in notifications
+            item(key = "daily_rhythm") {
+                MaxCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Schedule, null, tint = MaterialTheme.colorScheme.primary)
+                        Column {
+                            Text("Daily rhythm notifications", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Opt-in local digest summaries for tasks, revisions, and client follow-ups.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Morning briefing", style = MaterialTheme.typography.titleSmall)
+                            TextButton(
+                                onClick = { editingTimeFor = "morning" },
+                                contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier.testTag("settings_morning_time_button"),
+                            ) {
+                                Text(
+                                    text = "Time: ${TimeFormatters.formatHourMinute(prefs.morningBriefingHour, prefs.morningBriefingMinute)}",
+                                    style = MaxMonoLabel,
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = prefs.morningBriefingEnabled,
+                            onCheckedChange = onMorningBriefingEnabledChange,
+                            modifier = Modifier.testTag("settings_morning_switch"),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Evening shutdown", style = MaterialTheme.typography.titleSmall)
+                            TextButton(
+                                onClick = { editingTimeFor = "evening" },
+                                contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier.testTag("settings_evening_time_button"),
+                            ) {
+                                Text(
+                                    text = "Time: ${TimeFormatters.formatHourMinute(prefs.eveningShutdownHour, prefs.eveningShutdownMinute)}",
+                                    style = MaxMonoLabel,
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = prefs.eveningShutdownEnabled,
+                            onCheckedChange = onEveningShutdownEnabledChange,
+                            modifier = Modifier.testTag("settings_evening_switch"),
+                        )
+                    }
+                }
+            }
+
+            // Notification & Reminder Alert Delivery (Custom Sound or Read Aloud)
+            item(key = "alert_delivery") {
+                MaxCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = MaterialTheme.colorScheme.primary)
+                        Column {
+                            Text("Notification & reminder alerts", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Play a custom sound or have MAX read your reminder text aloud.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val alertModes = NotificationAlertMode.entries
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        alertModes.forEachIndexed { idx, mode ->
+                            SegmentedButton(
+                                shape = SegmentedButtonDefaults.itemShape(idx, alertModes.size),
+                                selected = prefs.defaultAlertMode == mode,
+                                onClick = { onDefaultAlertModeChange(mode) },
+                                modifier = Modifier.testTag("settings_alert_mode_${mode.name.lowercase()}"),
+                            ) {
+                                Text(mode.label, maxLines = 1)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Default sound", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = prefs.defaultNotificationSoundTitle,
+                                style = MaxMonoLabel,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        if (!prefs.defaultNotificationSoundUri.isNullOrBlank()) {
+                            TextButton(
+                                onClick = { onDefaultNotificationSoundChange(null, "System default") },
+                                modifier = Modifier.testTag("settings_sound_reset_button"),
+                            ) { Text("Reset") }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val existingUri = prefs.defaultNotificationSoundUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                                val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION or RingtoneManager.TYPE_ALARM)
+                                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                                    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose MAX alert sound")
+                                    if (existingUri != null) {
+                                        putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
+                                    }
+                                }
+                                runCatching { ringtonePickerLauncher.launch(intent) }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_pick_ringtone_button"),
+                        ) {
+                            Icon(Icons.Rounded.MusicNote, null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Ringtone", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { audioFilePickerLauncher.launch(arrayOf("audio/*")) }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_pick_audio_button"),
+                        ) {
+                            Icon(Icons.Rounded.AudioFile, null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Audio file", maxLines = 1)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text("Voice speed (uses ${prefs.replyLanguage.label})", style = MaxMonoLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0.85f to "Slow", 1.0f to "Normal", 1.2f to "Fast").forEach { (rate, label) ->
+                            val selected = kotlin.math.abs(prefs.ttsSpeechRate - rate) < 0.05f
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onTtsSpeechRateChange(rate) },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("settings_tts_rate_$label"),
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Read daily briefings aloud", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Opt-in voice announcement for morning and evening digests.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = prefs.readBriefingsAloud,
+                            onCheckedChange = onReadBriefingsAloudChange,
+                            modifier = Modifier.testTag("settings_briefing_tts_switch"),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = previewText,
+                        onValueChange = { previewText = it },
+                        label = { Text("Preview spoken text") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = {
+                            if (isPreviewPlaying) {
+                                MaxAlertTtsPlayer.stopAll()
+                                isPreviewPlaying = false
+                            } else {
+                                isPreviewPlaying = true
+                                val soundUri = MaxAlertTtsPlayer.resolveSoundUri(
+                                    reminderSoundUri = null,
+                                    globalDefaultSoundUri = prefs.defaultNotificationSoundUri,
+                                    fallbackRingtoneType = RingtoneManager.TYPE_NOTIFICATION,
+                                )
+                                when (prefs.defaultAlertMode) {
+                                    NotificationAlertMode.SOUND -> {
+                                        MaxAlertTtsPlayer.playSoundOnce(
+                                            context = context,
+                                            soundUri = soundUri,
+                                            fallbackType = RingtoneManager.TYPE_NOTIFICATION,
+                                            usageAlarm = false,
+                                            onComplete = { isPreviewPlaying = false },
+                                        )
+                                    }
+                                    NotificationAlertMode.SPEAK -> {
+                                        MaxAlertTtsPlayer.speakOnce(
+                                            context = context,
+                                            text = previewText.ifBlank { "Time for your MAX reminder." },
+                                            language = prefs.replyLanguage,
+                                            speechRate = prefs.ttsSpeechRate,
+                                            usageAlarm = false,
+                                            onComplete = { isPreviewPlaying = false },
+                                        )
+                                    }
+                                    NotificationAlertMode.SOUND_AND_SPEAK -> {
+                                        MaxAlertTtsPlayer.playSoundOnce(
+                                            context = context,
+                                            soundUri = soundUri,
+                                            fallbackType = RingtoneManager.TYPE_NOTIFICATION,
+                                            usageAlarm = false,
+                                            onComplete = {
+                                                MaxAlertTtsPlayer.speakOnce(
+                                                    context = context,
+                                                    text = previewText.ifBlank { "Time for your MAX reminder." },
+                                                    language = prefs.replyLanguage,
+                                                    speechRate = prefs.ttsSpeechRate,
+                                                    usageAlarm = false,
+                                                    onComplete = { isPreviewPlaying = false },
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_preview_alert_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (isPreviewPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isPreviewPlaying) "Stop preview" else "Test ${prefs.defaultAlertMode.label.lowercase()}")
+                    }
+                }
+            }
+
+            // AI Gateway & Monthly Quota
+            item(key = "ai_gateway") {
+                MaxCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
+                            Column {
+                                Text("Gemini AI processing", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Firebase AI Logic · App Check attested",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = prefs.aiProcessingEnabled,
+                            onCheckedChange = onAiEnabledChange,
+                            modifier = Modifier.testTag("settings_ai_switch"),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    val ratio = (prefs.aiUsageCount.toFloat() / prefs.aiMonthlyLimit.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Monthly quota (${prefs.aiUsageMonthKey})", style = MaterialTheme.typography.labelSmall)
+                        Text("${prefs.aiUsageCount} / ${prefs.aiMonthlyLimit}", style = MaxMonoLabel, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { ratio },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Est. tokens this install: ${prefs.totalAiInputTokens} in / ${prefs.totalAiOutputTokens} out",
+                        style = MaxMonoLabel,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // Isolated Multi-Personality Memory
+            item(key = "multi_memory") {
+                MaxCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Psychology, null, tint = MaterialTheme.colorScheme.primary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Personality memory", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Manage isolated memory databases for Student, Founder, Personal, Developer, and custom profiles.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onOpenMemoryManager,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_open_memory_manager"),
+                    ) {
+                        Text("Open Memory Manager")
+                    }
+                }
+            }
+
+            // Alarm Health Screen (spec 6.4 / 13)
+            item(key = "alarm_health") {
+                MaxCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.Alarm, null, tint = MaterialTheme.colorScheme.primary)
+                            Text("Alarm health", style = MaterialTheme.typography.titleMedium)
+                        }
+                        OutlinedButton(onClick = onRefreshHealth) { Text("Recheck") }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HealthRow("Notifications allowed", alarmHealth.notificationsGranted, semantics.success, semantics.warning)
+                    HealthRow("Exact alarms allowed", alarmHealth.exactAlarmsAllowed, semantics.success, semantics.warning)
+                    HealthRow("Microphone granted", alarmHealth.microphoneGranted, semantics.success, semantics.warning)
+                    HealthRow("Battery unrestricted", alarmHealth.batteryUnrestricted, semantics.success, semantics.warning)
+                    HealthRow("Full-screen alarm intent", alarmHealth.fullScreenIntentAllowed, semantics.success, semantics.warning)
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                                                data = Uri.parse("package:${context.packageName}")
+                                            }
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Exact alarm") }
+                        OutlinedButton(
+                            onClick = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                            }
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Notifications") }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                                                data = Uri.parse("package:${context.packageName}")
+                                            }
+                                        )
+                                    }
+                                } else {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) "Full-screen" else "Battery") }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Battery opt.") }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = {
+                            onScheduleTestAlarm()
+                            testAlarmMessage = if (!alarmHealth.notificationsGranted) {
+                                "Scheduled for 5s, but Notifications are OFF — enable them to see/hear alerts."
+                            } else if (!alarmHealth.exactAlarmsAllowed) {
+                                "Scheduled (inexact mode) for 5s. Allow Exact Alarms for precision."
+                            } else {
+                                "Test alarm scheduled for 5 seconds from now."
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_test_alarm_button"),
+                    ) { Text("Test alarm (5 seconds)") }
+                    testAlarmMessage?.let {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(it, style = MaxMonoLabel, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+
+            // Capture Launch Routes
+            item(key = "capture_routes") {
+                MaxCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.NotificationsActive, null, tint = MaterialTheme.colorScheme.primary)
+                        Text("Capture launch routes", style = MaterialTheme.typography.titleMedium)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Persistent notification shortcut", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Opt-in one-tap capture in your notification shade.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = prefs.persistentCaptureNotification,
+                            onCheckedChange = onPersistentNotifChange,
+                            modifier = Modifier.testTag("settings_persistent_notif_switch"),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Other active routes: Quick Settings Tile, Home/Lock Widget, Launcher Shortcut, Assistant Role (opt-in).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // Device Brand Guidance
+            item(key = "oem_guide") {
+                MaxCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Smartphone, null, tint = MaterialTheme.colorScheme.primary)
+                        Text("Device guide · ${oem.brandLabel}", style = MaterialTheme.typography.titleMedium)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    oem.batterySteps.forEachIndexed { idx, line ->
+                        Text("${idx + 1}. $line", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 2.dp))
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                }
+                            )
+                        }
+                    }) { Text("Open App Settings") }
+                }
+            }
+
+            // Privacy & Storage
+            item(key = "privacy_storage") {
+                MaxCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Security, null, tint = MaterialTheme.colorScheme.primary)
+                        Text("Privacy & local storage", style = MaterialTheme.typography.titleMedium)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Local audio footprint: ${TimeFormatters.formatBytes(totalAudioBytes)}",
+                        style = MaxMonoLabel,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Recordings stay in app-private storage (.nomedia protected). 18+ age gate confirmed: ${if (prefs.ageConfirmed18Plus) "Yes" else "No"}.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+
+    editingTimeFor?.let { target ->
+        val isEvening = target == "evening"
+        val pickerState = rememberTimePickerState(
+            initialHour = if (isEvening) prefs.eveningShutdownHour else prefs.morningBriefingHour,
+            initialMinute = if (isEvening) prefs.eveningShutdownMinute else prefs.morningBriefingMinute,
+            is24Hour = false,
+        )
+        AlertDialog(
+            onDismissRequest = { editingTimeFor = null },
+            title = { Text(if (isEvening) "Evening shutdown time" else "Morning briefing time") },
+            text = { TimePicker(state = pickerState) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (isEvening) {
+                            onEveningShutdownTimeChange(pickerState.hour, pickerState.minute)
+                        } else {
+                            onMorningBriefingTimeChange(pickerState.hour, pickerState.minute)
+                        }
+                        editingTimeFor = null
+                    },
+                    modifier = Modifier.testTag("settings_time_picker_confirm"),
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingTimeFor = null }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun HealthRow(
+    label: String,
+    ok: Boolean,
+    okColor: androidx.compose.ui.graphics.Color,
+    warnColor: androidx.compose.ui.graphics.Color,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = if (ok) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                contentDescription = if (ok) "Ready" else "Needs attention",
+                tint = if (ok) okColor else warnColor,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = if (ok) "OK" else "Missing",
+                style = MaxMonoLabel,
+                color = if (ok) okColor else warnColor,
+            )
+        }
+    }
+}

@@ -1,0 +1,315 @@
+package com.example.core.datastore
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.core.common.MaxConstants
+import com.example.core.common.TimeFormatters
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+private val Context.maxDataStore: DataStore<Preferences> by preferencesDataStore(name = "max_preferences")
+
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+enum class WorkspaceMode(val label: String) {
+    PERSONAL("Personal"),
+    STUDENT("Student"),
+    FOUNDER("Founder"),
+    DEVELOPER("Developer"),
+}
+
+enum class ReplyLanguage(
+    val label: String,
+    val instructionHint: String,
+) {
+    ENGLISH("English", "Reply in clear, natural English."),
+    TELUGU("Telugu", "Reply in natural Telugu script (తెలుగు). Keep any required technical identifiers, code, or JSON keys in English."),
+    HINDI("Hindi", "Reply in natural Hindi (Devanagari script, हिंदी). Keep any required technical identifiers, code, or JSON keys in English."),
+    TAMIL("Tamil", "Reply in natural Tamil script (தமிழ்). Keep any required technical identifiers, code, or JSON keys in English."),
+}
+
+enum class NotificationAlertMode(val label: String) {
+    SOUND("Sound"),
+    SPEAK("Read aloud"),
+    SOUND_AND_SPEAK("Sound + voice"),
+}
+
+data class MaxUserPreferences(
+    val onboardingCompleted: Boolean = false,
+    val ageConfirmed18Plus: Boolean = false,
+    val aiProcessingEnabled: Boolean = true,
+    val persistentCaptureNotification: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val morningBriefingHour: Int = 8,
+    val morningBriefingMinute: Int = 0,
+    val eveningShutdownHour: Int = 21,
+    val eveningShutdownMinute: Int = 0,
+    val oemWizardDismissed: Boolean = false,
+    val aiUsageMonthKey: String = "",
+    val aiUsageCount: Int = 0,
+    val aiMonthlyLimit: Int = MaxConstants.DEFAULT_MONTHLY_AI_QUOTA,
+    val totalAiInputTokens: Int = 0,
+    val totalAiOutputTokens: Int = 0,
+    val lastBatteryWarningDismissed: Boolean = false,
+    val activeWorkspace: WorkspaceMode = WorkspaceMode.PERSONAL,
+    val activeProfileId: String = WorkspaceMode.PERSONAL.name,
+    val memoryPaused: Boolean = false,
+    val replyLanguage: ReplyLanguage = ReplyLanguage.ENGLISH,
+    val morningBriefingEnabled: Boolean = false,
+    val eveningShutdownEnabled: Boolean = false,
+    val studyStreakCount: Int = 0,
+    val studyLastReviewEpochDay: Long = -1L,
+    val studyReviewsToday: Int = 0,
+    val defaultAlertMode: NotificationAlertMode = NotificationAlertMode.SOUND,
+    val defaultNotificationSoundUri: String? = null,
+    val defaultNotificationSoundTitle: String = "System default",
+    val readBriefingsAloud: Boolean = false,
+    val ttsSpeechRate: Float = 1.0f,
+)
+
+class MaxPreferencesRepository(private val context: Context) {
+    private object Keys {
+        val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        val AGE_CONFIRMED = booleanPreferencesKey("age_confirmed_18_plus")
+        val AI_ENABLED = booleanPreferencesKey("ai_processing_enabled")
+        val PERSISTENT_NOTIF = booleanPreferencesKey("persistent_capture_notif")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val MORNING_HOUR = intPreferencesKey("morning_hour")
+        val MORNING_MINUTE = intPreferencesKey("morning_minute")
+        val EVENING_HOUR = intPreferencesKey("evening_hour")
+        val EVENING_MINUTE = intPreferencesKey("evening_minute")
+        val OEM_WIZARD_DONE = booleanPreferencesKey("oem_wizard_done")
+        val AI_MONTH_KEY = stringPreferencesKey("ai_month_key")
+        val AI_USAGE_COUNT = intPreferencesKey("ai_usage_count")
+        val AI_MONTHLY_LIMIT = intPreferencesKey("ai_monthly_limit")
+        val AI_INPUT_TOKENS = intPreferencesKey("ai_input_tokens")
+        val AI_OUTPUT_TOKENS = intPreferencesKey("ai_output_tokens")
+        val ACTIVE_WORKSPACE = stringPreferencesKey("active_workspace")
+        val ACTIVE_PROFILE_ID = stringPreferencesKey("active_profile_id")
+        val MEMORY_PAUSED = booleanPreferencesKey("memory_paused")
+        val REPLY_LANGUAGE = stringPreferencesKey("reply_language")
+        val MORNING_BRIEFING_ENABLED = booleanPreferencesKey("morning_briefing_enabled")
+        val EVENING_SHUTDOWN_ENABLED = booleanPreferencesKey("evening_shutdown_enabled")
+        val STUDY_STREAK_COUNT = intPreferencesKey("study_streak_count")
+        val STUDY_LAST_REVIEW_DAY = longPreferencesKey("study_last_review_day")
+        val STUDY_REVIEWS_TODAY = intPreferencesKey("study_reviews_today")
+        val DEFAULT_ALERT_MODE = stringPreferencesKey("default_alert_mode")
+        val DEFAULT_SOUND_URI = stringPreferencesKey("default_notification_sound_uri")
+        val DEFAULT_SOUND_TITLE = stringPreferencesKey("default_notification_sound_title")
+        val READ_BRIEFINGS_ALOUD = booleanPreferencesKey("read_briefings_aloud")
+        val TTS_SPEECH_RATE = floatPreferencesKey("tts_speech_rate")
+    }
+
+    val preferencesFlow: Flow<MaxUserPreferences> = context.maxDataStore.data.map { prefs ->
+        val currentMonth = TimeFormatters.currentYearMonthKey()
+        val storedMonth = prefs[Keys.AI_MONTH_KEY] ?: currentMonth
+        val count = if (storedMonth == currentMonth) (prefs[Keys.AI_USAGE_COUNT] ?: 0) else 0
+        val themeStr = prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name
+        val themeMode = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(ThemeMode.SYSTEM)
+        val wsStr = prefs[Keys.ACTIVE_WORKSPACE] ?: WorkspaceMode.PERSONAL.name
+        val workspaceMode = runCatching { WorkspaceMode.valueOf(wsStr) }.getOrDefault(WorkspaceMode.PERSONAL)
+        val activeProfileId = prefs[Keys.ACTIVE_PROFILE_ID]?.takeIf { it.isNotBlank() } ?: workspaceMode.name
+        val langStr = prefs[Keys.REPLY_LANGUAGE] ?: ReplyLanguage.ENGLISH.name
+        val replyLanguage = runCatching { ReplyLanguage.valueOf(langStr) }.getOrDefault(ReplyLanguage.ENGLISH)
+
+        val todayDay = TimeFormatters.epochDay(System.currentTimeMillis())
+        val lastReviewDay = prefs[Keys.STUDY_LAST_REVIEW_DAY] ?: -1L
+        val rawStreak = prefs[Keys.STUDY_STREAK_COUNT] ?: 0
+        val effectiveStreak = if (lastReviewDay == todayDay || lastReviewDay == todayDay - 1L) rawStreak else 0
+        val reviewsToday = if (lastReviewDay == todayDay) (prefs[Keys.STUDY_REVIEWS_TODAY] ?: 0) else 0
+
+        val alertModeStr = prefs[Keys.DEFAULT_ALERT_MODE] ?: NotificationAlertMode.SOUND.name
+        val defaultAlertMode = runCatching { NotificationAlertMode.valueOf(alertModeStr) }
+            .getOrDefault(NotificationAlertMode.SOUND)
+        val defaultSoundUri = prefs[Keys.DEFAULT_SOUND_URI]?.takeIf { it.isNotBlank() }
+        val defaultSoundTitle = prefs[Keys.DEFAULT_SOUND_TITLE]?.takeIf { it.isNotBlank() } ?: "System default"
+        val ttsSpeechRate = (prefs[Keys.TTS_SPEECH_RATE] ?: 1.0f).coerceIn(0.6f, 1.5f)
+
+        MaxUserPreferences(
+            onboardingCompleted = prefs[Keys.ONBOARDING_DONE] ?: false,
+            ageConfirmed18Plus = prefs[Keys.AGE_CONFIRMED] ?: false,
+            aiProcessingEnabled = prefs[Keys.AI_ENABLED] ?: true,
+            persistentCaptureNotification = prefs[Keys.PERSISTENT_NOTIF] ?: false,
+            themeMode = themeMode,
+            morningBriefingHour = prefs[Keys.MORNING_HOUR] ?: 8,
+            morningBriefingMinute = prefs[Keys.MORNING_MINUTE] ?: 0,
+            eveningShutdownHour = prefs[Keys.EVENING_HOUR] ?: 21,
+            eveningShutdownMinute = prefs[Keys.EVENING_MINUTE] ?: 0,
+            oemWizardDismissed = prefs[Keys.OEM_WIZARD_DONE] ?: false,
+            aiUsageMonthKey = currentMonth,
+            aiUsageCount = count,
+            aiMonthlyLimit = prefs[Keys.AI_MONTHLY_LIMIT] ?: MaxConstants.DEFAULT_MONTHLY_AI_QUOTA,
+            totalAiInputTokens = prefs[Keys.AI_INPUT_TOKENS] ?: 0,
+            totalAiOutputTokens = prefs[Keys.AI_OUTPUT_TOKENS] ?: 0,
+            activeWorkspace = workspaceMode,
+            activeProfileId = activeProfileId,
+            memoryPaused = prefs[Keys.MEMORY_PAUSED] ?: false,
+            replyLanguage = replyLanguage,
+            morningBriefingEnabled = prefs[Keys.MORNING_BRIEFING_ENABLED] ?: false,
+            eveningShutdownEnabled = prefs[Keys.EVENING_SHUTDOWN_ENABLED] ?: false,
+            studyStreakCount = effectiveStreak,
+            studyLastReviewEpochDay = lastReviewDay,
+            studyReviewsToday = reviewsToday,
+            defaultAlertMode = defaultAlertMode,
+            defaultNotificationSoundUri = defaultSoundUri,
+            defaultNotificationSoundTitle = defaultSoundTitle,
+            readBriefingsAloud = prefs[Keys.READ_BRIEFINGS_ALOUD] ?: false,
+            ttsSpeechRate = ttsSpeechRate,
+        )
+    }
+
+    suspend fun getSnapshot(): MaxUserPreferences = preferencesFlow.first()
+
+    suspend fun completeOnboarding(ageConfirmed: Boolean, aiEnabled: Boolean, oemDone: Boolean) {
+        context.maxDataStore.edit { prefs ->
+            prefs[Keys.AGE_CONFIRMED] = ageConfirmed
+            prefs[Keys.AI_ENABLED] = aiEnabled
+            prefs[Keys.OEM_WIZARD_DONE] = oemDone
+            prefs[Keys.ONBOARDING_DONE] = ageConfirmed
+        }
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.maxDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setAiProcessingEnabled(enabled: Boolean) {
+        context.maxDataStore.edit { it[Keys.AI_ENABLED] = enabled }
+    }
+
+    suspend fun setPersistentCaptureNotification(enabled: Boolean) {
+        context.maxDataStore.edit { it[Keys.PERSISTENT_NOTIF] = enabled }
+    }
+
+    suspend fun setActiveWorkspace(mode: WorkspaceMode) {
+        context.maxDataStore.edit {
+            it[Keys.ACTIVE_WORKSPACE] = mode.name
+            it[Keys.ACTIVE_PROFILE_ID] = mode.name
+        }
+    }
+
+    suspend fun setActiveProfileId(profileId: String) {
+        val clean = profileId.trim().uppercase().ifBlank { WorkspaceMode.PERSONAL.name }
+        context.maxDataStore.edit {
+            it[Keys.ACTIVE_PROFILE_ID] = clean
+            runCatching { WorkspaceMode.valueOf(clean) }.getOrNull()?.let { ws ->
+                it[Keys.ACTIVE_WORKSPACE] = ws.name
+            }
+        }
+    }
+
+    suspend fun setMemoryPaused(paused: Boolean) {
+        context.maxDataStore.edit { it[Keys.MEMORY_PAUSED] = paused }
+    }
+
+    suspend fun setReplyLanguage(language: ReplyLanguage) {
+        context.maxDataStore.edit { it[Keys.REPLY_LANGUAGE] = language.name }
+    }
+
+    suspend fun setMorningBriefingEnabled(enabled: Boolean) {
+        context.maxDataStore.edit { it[Keys.MORNING_BRIEFING_ENABLED] = enabled }
+    }
+
+    suspend fun setEveningShutdownEnabled(enabled: Boolean) {
+        context.maxDataStore.edit { it[Keys.EVENING_SHUTDOWN_ENABLED] = enabled }
+    }
+
+    suspend fun setMorningBriefingTime(hour: Int, minute: Int) {
+        context.maxDataStore.edit {
+            it[Keys.MORNING_HOUR] = hour.coerceIn(0, 23)
+            it[Keys.MORNING_MINUTE] = minute.coerceIn(0, 59)
+        }
+    }
+
+    suspend fun setEveningShutdownTime(hour: Int, minute: Int) {
+        context.maxDataStore.edit {
+            it[Keys.EVENING_HOUR] = hour.coerceIn(0, 23)
+            it[Keys.EVENING_MINUTE] = minute.coerceIn(0, 59)
+        }
+    }
+
+    suspend fun setDefaultAlertMode(mode: NotificationAlertMode) {
+        context.maxDataStore.edit { it[Keys.DEFAULT_ALERT_MODE] = mode.name }
+    }
+
+    suspend fun setDefaultNotificationSound(uri: String?, title: String) {
+        context.maxDataStore.edit { prefs ->
+            if (uri.isNullOrBlank()) {
+                prefs.remove(Keys.DEFAULT_SOUND_URI)
+                prefs[Keys.DEFAULT_SOUND_TITLE] = "System default"
+            } else {
+                prefs[Keys.DEFAULT_SOUND_URI] = uri
+                prefs[Keys.DEFAULT_SOUND_TITLE] = title.ifBlank { "Custom sound" }
+            }
+        }
+    }
+
+    suspend fun setReadBriefingsAloud(enabled: Boolean) {
+        context.maxDataStore.edit { it[Keys.READ_BRIEFINGS_ALOUD] = enabled }
+    }
+
+    suspend fun setTtsSpeechRate(rate: Float) {
+        context.maxDataStore.edit { it[Keys.TTS_SPEECH_RATE] = rate.coerceIn(0.6f, 1.5f) }
+    }
+
+    suspend fun recordAiQuotaConsumption(inputTokensEst: Int, outputTokensEst: Int): Boolean {
+        val currentMonth = TimeFormatters.currentYearMonthKey()
+        var allowed = true
+        context.maxDataStore.edit { prefs ->
+            val storedMonth = prefs[Keys.AI_MONTH_KEY] ?: currentMonth
+            val count = if (storedMonth == currentMonth) (prefs[Keys.AI_USAGE_COUNT] ?: 0) else 0
+            val limit = prefs[Keys.AI_MONTHLY_LIMIT] ?: MaxConstants.DEFAULT_MONTHLY_AI_QUOTA
+            if (count >= limit) {
+                allowed = false
+            } else {
+                prefs[Keys.AI_MONTH_KEY] = currentMonth
+                prefs[Keys.AI_USAGE_COUNT] = count + 1
+                prefs[Keys.AI_INPUT_TOKENS] = (prefs[Keys.AI_INPUT_TOKENS] ?: 0) + inputTokensEst
+                prefs[Keys.AI_OUTPUT_TOKENS] = (prefs[Keys.AI_OUTPUT_TOKENS] ?: 0) + outputTokensEst
+            }
+        }
+        return allowed
+    }
+
+    suspend fun recordStudyReviewForStreak(nowMs: Long = System.currentTimeMillis()) {
+        val today = TimeFormatters.epochDay(nowMs)
+        context.maxDataStore.edit { prefs ->
+            val (nextStreak, nextDay, nextCount) = computeNextStudyStreak(
+                currentStreak = prefs[Keys.STUDY_STREAK_COUNT] ?: 0,
+                lastReviewDay = prefs[Keys.STUDY_LAST_REVIEW_DAY] ?: -1L,
+                todayDay = today,
+                currentReviewsToday = prefs[Keys.STUDY_REVIEWS_TODAY] ?: 0,
+            )
+            prefs[Keys.STUDY_STREAK_COUNT] = nextStreak
+            prefs[Keys.STUDY_LAST_REVIEW_DAY] = nextDay
+            prefs[Keys.STUDY_REVIEWS_TODAY] = nextCount
+        }
+    }
+
+    companion object {
+        /**
+         * Pure transition for the Student daily revision streak.
+         * Returns Triple(newStreakCount, newLastReviewDay, newReviewsToday).
+         */
+        fun computeNextStudyStreak(
+            currentStreak: Int,
+            lastReviewDay: Long,
+            todayDay: Long,
+            currentReviewsToday: Int,
+        ): Triple<Int, Long, Int> {
+            return when (lastReviewDay) {
+                todayDay -> Triple(currentStreak.coerceAtLeast(1), todayDay, currentReviewsToday + 1)
+                todayDay - 1L -> Triple(currentStreak.coerceAtLeast(0) + 1, todayDay, 1)
+                else -> Triple(1, todayDay, 1)
+            }
+        }
+    }
+}

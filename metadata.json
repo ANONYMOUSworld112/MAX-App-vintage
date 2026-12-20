@@ -1,0 +1,6 @@
+{
+  "name": "MAX",
+  "description": "Voice-first Android productivity app with an Idea Vault, AI summaries, and reliable alarm-grade reminders.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_tile_record"
+        android:shortcutId="quick_capture"
+        android:shortcutLongLabel="@string/shortcut_capture_long"
+        android:shortcutShortLabel="@string/shortcut_capture_short">
+        <intent
+            android:action="com.example.action.QUICK_CAPTURE"
+            android:targetClass="com.example.features.capture.QuickCaptureActivity"
+            android:targetPackage="com.aistudio.maxapp.vqkrmx">
+            <extra
+                android:name="launch_route"
+                android:value="APP_SHORTCUT" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_tile_record"
+        android:shortcutId="open_actions"
+        android:shortcutLongLabel="@string/shortcut_actions_long"
+        android:shortcutShortLabel="@string/shortcut_actions_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.example.MainActivity"
+            android:targetPackage="com.aistudio.maxapp.vqkrmx">
+            <extra
+                android:name="navigate_to"
+                android:value="actions" />
+        </intent>
+    </shortcut>
+</shortcuts>
