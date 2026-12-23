@@ -117,6 +117,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     .addAction(0, context.getString(R.string.action_done), donePi)
                     .build()
 
+                MaxAlertTtsPlayer.syncVoicePreferences(prefs)
                 com.example.features.alarm.AlarmRingtoneController.start(
                     context = context,
                     alarmId = alarmId,
@@ -129,6 +130,12 @@ class AlarmReceiver : BroadcastReceiver() {
 
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.notify(alarmId.hashCode(), notification)
+
+                // Best-effort immediate display when device is awake (OS fullScreenIntent handles lock screen)
+                val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+                if (pm?.isInteractive == true) {
+                    runCatching { context.startActivity(fullScreenIntent) }
+                }
             } finally {
                 pendingResult.finish()
             }

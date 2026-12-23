@@ -1,6 +1,11 @@
 package com.example.features.assistant
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -26,24 +31,29 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.NoteAdd
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AddComment
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.NoteAdd
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -64,6 +74,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,10 +89,12 @@ import com.example.core.database.entities.ChatThreadEntity
 import com.example.core.datastore.ReplyLanguage
 import com.example.core.datastore.WorkspaceMode
 import com.example.core.notifications.MaxAlertTtsPlayer
+import com.example.core.voice.VoiceCommandRecognizer
 import com.example.data.repository.AssistantChatTurn
 import com.example.data.repository.AssistantModel
 import com.example.data.repository.AssistantRole
 import com.example.data.repository.GroundingCitation
+import com.example.data.repository.PendingCommandConfirmation
 import com.example.domain.models.VaultNote
 import com.example.ui.theme.MaxMonoLabel
 import com.example.ui.theme.MaxThemeDefaults
@@ -100,6 +113,7 @@ fun ChatTab(
     onSelectRole: (AssistantRole) -> Unit,
     onToggleSearch: (Boolean) -> Unit,
     onToggleMemories: (Boolean) -> Unit,
+    onToggleAppControl: (Boolean) -> Unit = {},
     onAttachNote: (String?, String?) -> Unit,
     onLoadThread: (String) -> Unit,
     onDeleteThread: (String) -> Unit,
@@ -108,6 +122,10 @@ fun ChatTab(
     onSendMessage: (String) -> Unit,
     onClearChat: () -> Unit,
     onOpenResearch: () -> Unit = {},
+    lastUndoDescription: String? = null,
+    onUndoLastCommand: () -> Unit = {},
+    onConfirmPendingCommand: (Int, PendingCommandConfirmation) -> Unit = { _, _ -> },
+    onDismissPendingCommand: (Int, PendingCommandConfirmation) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -116,13 +134,65 @@ fun ChatTab(
     var showHistorySheet by remember { mutableStateOf(false) }
     var replyToPin by remember { mutableStateOf<String?>(null) }
     var speakingIndex by remember { mutableIntStateOf(-1) }
+    var isListeningMic by remember { mutableStateOf(false) }
+    var awaitingVoiceReply by remember { mutableStateOf(false) }
+    var voiceStatusMessage by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
 
     val cs = MaterialTheme.colorScheme
     val sem = MaxThemeDefaults.semanticColors
 
+    val latestOnSendMessage by rememberUpdatedState(onSendMessage)
+    val voiceRecognizer = remember(context) {
+        VoiceCommandRecognizer(
+            context = context,
+            onPartialResult = { partial -> draft = partial },
+            onFinalResult = { spoken ->
+                voiceStatusMessage = null
+                draft = ""
+                awaitingVoiceReply = true
+                latestOnSendMessage(spoken)
+            },
+            onError = { msg -> voiceStatusMessage = msg },
+            onStateChanged = { listening -> isListeningMic = listening },
+        )
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            MaxAlertTtsPlayer.stopTts()
+            voiceStatusMessage = "Listening — speak your command…"
+            voiceRecognizer.startListening(MaxAlertTtsPlayer.localeForLanguage(replyLanguage).toLanguageTag())
+        } else {
+            voiceStatusMessage = "Microphone permission is required for voice commands."
+        }
+    }
+
     DisposableEffect(Unit) {
-        onDispose { MaxAlertTtsPlayer.stopTts() }
+        onDispose {
+            voiceRecognizer.destroy()
+            MaxAlertTtsPlayer.stopTts()
+        }
+    }
+
+    // Auto-speak the AI reply when the turn originated from the one-tap mic button
+    LaunchedEffect(state.isStreaming, state.messages.size) {
+        if (awaitingVoiceReply && !state.isStreaming) {
+            val latest = state.messages.lastOrNull()
+            if (latest != null && latest.role == "model" && latest.text.isNotBlank()) {
+                awaitingVoiceReply = false
+                speakingIndex = state.messages.lastIndex
+                MaxAlertTtsPlayer.speakOnce(
+                    context = context,
+                    text = latest.text,
+                    language = replyLanguage,
+                    usageAlarm = false,
+                    onComplete = { speakingIndex = -1 },
+                )
+            }
+        }
     }
 
     LaunchedEffect(state.messages.size, state.streamingText.length) {
@@ -147,6 +217,17 @@ fun ChatTab(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                FilterChip(
+                    selected = state.appControlEnabled && !state.webSearchEnabled,
+                    onClick = {
+                        val next = !(state.appControlEnabled && !state.webSearchEnabled)
+                        if (next) onToggleSearch(false)
+                        onToggleAppControl(next)
+                    },
+                    leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null, modifier = Modifier.size(15.dp)) },
+                    label = { Text("Control") },
+                    modifier = Modifier.testTag("chat_app_control_toggle"),
+                )
                 FilterChip(
                     selected = state.webSearchEnabled,
                     onClick = { onToggleSearch(!state.webSearchEnabled) },
@@ -174,7 +255,7 @@ fun ChatTab(
                     AssistChip(
                         onClick = { showNotePicker = true },
                         enabled = availableNotes.isNotEmpty(),
-                        leadingIcon = { Icon(Icons.Rounded.NoteAdd, null, modifier = Modifier.size(15.dp)) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.NoteAdd, null, modifier = Modifier.size(15.dp)) },
                         label = { Text("Attach") },
                         modifier = Modifier.testTag("chat_attach_note_button"),
                     )
@@ -223,6 +304,56 @@ fun ChatTab(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 4.dp),
             )
+        }
+        if (!lastUndoDescription.isNullOrBlank()) {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = cs.surfaceContainerHigh,
+                border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = lastUndoDescription,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = onUndoLastCommand,
+                        modifier = Modifier.testTag("chat_undo_ai_action"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Undo, null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Undo")
+                    }
+                }
+            }
+        }
+        voiceStatusMessage?.let { vMsg ->
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = cs.surfaceContainer,
+                border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.4f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = vMsg,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.primary,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
         }
         state.statusNotice?.let { notice ->
             Surface(
@@ -323,6 +454,8 @@ fun ChatTab(
                     onSaveToVault = if (turn.role == "model") {
                         { onSaveReplyToVault(turn) }
                     } else null,
+                    onConfirmPending = { item -> onConfirmPendingCommand(idx, item) },
+                    onDismissPending = { item -> onDismissPendingCommand(idx, item) },
                 )
             }
 
@@ -415,7 +548,11 @@ fun ChatTab(
                     onValueChange = { draft = it },
                     placeholder = {
                         Text(
-                            text = if (state.webSearchEnabled) "Search and ask MAX" else "Message MAX",
+                            text = when {
+                                state.webSearchEnabled -> "Search and ask MAX"
+                                state.appControlEnabled -> "Ask or command MAX (tasks, notes, stats)"
+                                else -> "Message MAX"
+                            },
                             color = cs.onSurfaceVariant,
                         )
                     },
@@ -434,11 +571,45 @@ fun ChatTab(
                 )
                 Surface(
                     shape = MaterialTheme.shapes.small,
+                    color = if (isListeningMic) cs.error else cs.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, if (isListeningMic) cs.error else sem.border),
+                    onClick = {
+                        if (isListeningMic) {
+                            voiceRecognizer.stopListening()
+                            voiceStatusMessage = null
+                        } else if (!state.isStreaming) {
+                            val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                                PackageManager.PERMISSION_GRANTED
+                            if (hasMic) {
+                                MaxAlertTtsPlayer.stopTts()
+                                voiceStatusMessage = "Listening — speak your command…"
+                                voiceRecognizer.startListening(MaxAlertTtsPlayer.localeForLanguage(replyLanguage).toLanguageTag())
+                            } else {
+                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .size(52.dp)
+                        .testTag("chat_mic_button"),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isListeningMic) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                            contentDescription = if (isListeningMic) "Stop listening" else "Speak command",
+                            tint = if (isListeningMic) cs.onError else cs.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Surface(
+                    shape = MaterialTheme.shapes.small,
                     color = if (draft.isNotBlank() && !state.isStreaming) cs.primary else cs.surfaceContainerHigh,
                     onClick = {
                         if (draft.isNotBlank() && !state.isStreaming) {
                             val text = draft
                             draft = ""
+                            awaitingVoiceReply = false
                             onSendMessage(text)
                         }
                     },
@@ -633,6 +804,8 @@ private fun EditorialChatTurn(
     onToggleSpeak: (() -> Unit)? = null,
     onPinToMemory: (() -> Unit)? = null,
     onSaveToVault: (() -> Unit)? = null,
+    onConfirmPending: (PendingCommandConfirmation) -> Unit = {},
+    onDismissPending: (PendingCommandConfirmation) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val sem = MaxThemeDefaults.semanticColors
@@ -680,6 +853,75 @@ private fun EditorialChatTurn(
                 ),
                 color = cs.onSurface,
             )
+            if (turn.executedCommands.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    turn.executedCommands.forEach { cmd ->
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = if (cmd.ok) sem.successContainer else cs.errorContainer,
+                            border = BorderStroke(
+                                1.dp,
+                                if (cmd.ok) sem.success.copy(alpha = 0.45f) else cs.error.copy(alpha = 0.45f),
+                            ),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (cmd.ok) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = if (cmd.ok) sem.success else cs.error,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = cmd.summary,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (cmd.ok) cs.onSurface else cs.onErrorContainer,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (turn.pendingConfirmations.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    turn.pendingConfirmations.forEach { pending ->
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = cs.errorContainer,
+                            border = BorderStroke(1.dp, cs.error.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "Confirm action: ${pending.label}",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = cs.onErrorContainer,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = { onConfirmPending(pending) },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = cs.error,
+                                            contentColor = cs.onError,
+                                        ),
+                                        modifier = Modifier.height(48.dp),
+                                    ) { Text("Confirm") }
+                                    TextButton(
+                                        onClick = { onDismissPending(pending) },
+                                        modifier = Modifier.height(48.dp),
+                                    ) { Text("Cancel", color = cs.onErrorContainer) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if (turn.citations.isNotEmpty()) {
                 CitationChipRow(citations = turn.citations)
             }
@@ -754,7 +996,7 @@ fun CitationChipRow(
                         context.startActivity(Intent(Intent.ACTION_VIEW, cite.uri.toUri()))
                     }
                 },
-                leadingIcon = { Icon(Icons.Rounded.OpenInNew, null, modifier = Modifier.size(14.dp)) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(14.dp)) },
                 label = { Text("[${idx + 1}] ${cite.domain}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
         }

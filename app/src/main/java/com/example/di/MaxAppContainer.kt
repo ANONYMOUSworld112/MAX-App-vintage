@@ -26,8 +26,12 @@ class MaxAppContainer(context: Context) {
     val preferencesRepository: MaxPreferencesRepository by lazy { MaxPreferencesRepository(appContext) }
     val audioStorageManager: AudioStorageManager by lazy { AudioStorageManager(appContext) }
     val alarmScheduler: AlarmScheduler by lazy { AlarmScheduler(appContext, database.actionDao()) }
-    val aiGatewayRepository: AiGatewayRepository by lazy { AiGatewayRepository() }
-    val assistantRepository: MaxAssistantRepository by lazy { MaxAssistantRepository() }
+    val aiGatewayRepository: AiGatewayRepository by lazy {
+        AiGatewayRepository(preferencesRepository = preferencesRepository)
+    }
+    val assistantRepository: MaxAssistantRepository by lazy {
+        MaxAssistantRepository(preferencesRepository = preferencesRepository)
+    }
     val memoryEngine: MaxMemoryEngine by lazy { MaxMemoryEngine(database.memoryEngineDao()) }
     val intelligenceRepository: MaxIntelligenceRepository by lazy {
         MaxIntelligenceRepository(
@@ -70,6 +74,16 @@ class MaxAppContainer(context: Context) {
         BackupRepository(
             context = appContext,
             database = database,
+            preferencesRepository = preferencesRepository,
+        )
+    }
+
+    val appCommandEngine: com.example.data.repository.MaxAppCommandEngine by lazy {
+        com.example.data.repository.MaxAppCommandEngine(
+            actionRepository = actionRepository,
+            noteRepository = noteRepository,
+            focusRepository = focusRepository,
+            memoryEngine = memoryEngine,
             preferencesRepository = preferencesRepository,
         )
     }

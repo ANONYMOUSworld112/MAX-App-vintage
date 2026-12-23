@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,17 +37,30 @@ import com.example.core.design.MaxPrimaryButton
 import com.example.ui.theme.MaxMonoLabel
 
 object MaxAppLock {
-    private val allowedAuthenticators: Int
-        get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            BIOMETRIC_STRONG or DEVICE_CREDENTIAL
-        } else {
-            BIOMETRIC_WEAK or DEVICE_CREDENTIAL
-        }
-
-    fun canAuthenticate(context: Context): Boolean = runCatching {
+    fun resolveAuthenticators(context: Context): Int? {
         val manager = BiometricManager.from(context)
-        manager.canAuthenticate(allowedAuthenticators) == BiometricManager.BIOMETRIC_SUCCESS
-    }.getOrDefault(false)
+        val candidates = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            listOf(
+                BIOMETRIC_STRONG or DEVICE_CREDENTIAL,
+                BIOMETRIC_WEAK or DEVICE_CREDENTIAL,
+                DEVICE_CREDENTIAL,
+                BIOMETRIC_STRONG,
+                BIOMETRIC_WEAK,
+            )
+        } else {
+            listOf(
+                BIOMETRIC_WEAK or DEVICE_CREDENTIAL,
+                DEVICE_CREDENTIAL,
+                BIOMETRIC_WEAK,
+            )
+        }
+        return candidates.firstOrNull { flags ->
+            runCatching { manager.canAuthenticate(flags) == BiometricManager.BIOMETRIC_SUCCESS }
+                .getOrDefault(false)
+        }
+    }
+
+    fun canAuthenticate(context: Context): Boolean = resolveAuthenticators(context) != null
 
     fun showPrompt(
         activity: FragmentActivity,
@@ -55,7 +69,8 @@ object MaxAppLock {
         onSuccess: () -> Unit,
         onError: (String) -> Unit = {},
     ) {
-        if (!canAuthenticate(activity)) {
+        val allowed = resolveAuthenticators(activity)
+        if (allowed == null) {
             onError("No biometric or device screen lock is configured.")
             return
         }
@@ -71,17 +86,32 @@ object MaxAppLock {
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     super.onAuthenticationError(errorCode, errString)
-                    onError(errString.toString())
+                    val friendly = when (errorCode) {
+                        BiometricPrompt.ERROR_USER_CANCELED,
+                        BiometricPrompt.ERROR_NEGATIVE_BUTTON,
+                        BiometricPrompt.ERROR_CANCELED ->
+                            "Verification cancelled. Tap below to unlock MAX."
+                        else -> errString.toString().ifBlank { "Verification failed. Tap below to try again." }
+                    }
+                    onError(friendly)
+                }
+
+                override fun onAuthenticationFailed() {
+                    super.onAuthenticationFailed()
+                    onError("Not recognized. Try again or use your device PIN.")
                 }
             },
         )
         runCatching {
-            val info = BiometricPrompt.PromptInfo.Builder()
+            val builder = BiometricPrompt.PromptInfo.Builder()
                 .setTitle(title)
                 .setSubtitle(subtitle)
-                .setAllowedAuthenticators(allowedAuthenticators)
-                .build()
-            prompt.authenticate(info)
+                .setAllowedAuthenticators(allowed)
+            // Negative button is required when DEVICE_CREDENTIAL is not allowed
+            if ((allowed and DEVICE_CREDENTIAL) == 0) {
+                builder.setNegativeButtonText("Cancel")
+            }
+            prompt.authenticate(builder.build())
         }.onFailure { err ->
             onError(err.localizedMessage ?: "Unable to launch authentication prompt.")
         }
@@ -91,7 +121,9 @@ object MaxAppLock {
 @Composable
 fun AppLockOverlay(
     errorMessage: String?,
+    canAuthenticate: Boolean = true,
     onUnlockClick: () -> Unit,
+    onOpenSecuritySettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -126,7 +158,11 @@ fun AppLockOverlay(
                 color = cs.onSurface,
             )
             Text(
-                text = "Your voice notes, tasks, and isolated memories are protected.",
+                text = if (canAuthenticate) {
+                    "Verify with fingerprint, face, or PIN to continue."
+                } else {
+                    "Set up a screen lock or biometric in Android Settings to unlock MAX."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = cs.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -141,11 +177,19 @@ fun AppLockOverlay(
             }
             Spacer(Modifier.height(8.dp))
             MaxPrimaryButton(
-                text = "Unlock with biometrics or PIN",
+                text = if (canAuthenticate) "Unlock with biometrics or PIN" else "Retry verification",
                 icon = Icons.Rounded.Fingerprint,
                 onClick = onUnlockClick,
                 modifier = Modifier.testTag("app_lock_unlock_button"),
             )
+            if (!canAuthenticate && onOpenSecuritySettings != null) {
+                TextButton(
+                    onClick = onOpenSecuritySettings,
+                    modifier = Modifier.testTag("app_lock_open_settings_button"),
+                ) {
+                    Text("Open Security Settings")
+                }
+            }
         }
     }
 }

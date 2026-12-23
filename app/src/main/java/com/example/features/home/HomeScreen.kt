@@ -23,12 +23,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -73,6 +74,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(
@@ -93,6 +95,8 @@ fun HomeScreen(
     onOpenFocus: () -> Unit = {},
     onSelectWorkspace: (WorkspaceMode) -> Unit = {},
     onGenerateBriefing: (isEvening: Boolean) -> Unit = {},
+    dailyFocusGoalMinutes: Int = 60,
+    onDraftAiAgenda: (suspend (isEvening: Boolean) -> Result<String>)? = null,
     onOpenAssistant: () -> Unit = {},
     onOpenMemoryManager: () -> Unit = {},
     onQuickCapture: () -> Unit,
@@ -111,6 +115,25 @@ fun HomeScreen(
     val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
     var briefingEvening by remember { mutableStateOf(hour >= 18) }
     var isSpeakingBriefing by remember { mutableStateOf(false) }
+    var aiAgendaText by remember { mutableStateOf<String?>(null) }
+    var isDraftingAgenda by remember { mutableStateOf(false) }
+    var aiAgendaError by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    val completionStreakDays = remember(actions, nowMs) {
+        val completedDays = actions
+            .mapNotNull { it.completedAtMs }
+            .map { TimeFormatters.epochDay(it) }
+            .toSet()
+        val today = TimeFormatters.epochDay(nowMs)
+        var cursor = if (today in completedDays) today else today - 1L
+        var streak = 0
+        while (cursor in completedDays) {
+            streak++
+            cursor--
+        }
+        streak
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -269,6 +292,34 @@ fun HomeScreen(
                         )
                     }
                     HorizontalDivider(thickness = 1.dp, color = sem.border)
+                    // Compact habit & focus streak strip computed from real completion history
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenFocus() }
+                            .padding(vertical = 10.dp)
+                            .testTag("home_streak_strip"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "STREAK ${completionStreakDays}D",
+                            style = MaxMonoLabel,
+                            color = if (completionStreakDays > 0) cs.primary else cs.onSurfaceVariant,
+                        )
+                        val focusToday = weeklyStats?.todayFocusMinutes ?: 0
+                        Text(
+                            text = "FOCUS $focusToday / ${dailyFocusGoalMinutes}M",
+                            style = MaxMonoLabel,
+                            color = if (focusToday >= dailyFocusGoalMinutes) cs.primary else cs.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "DONE $completedTodayCount",
+                            style = MaxMonoLabel,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = sem.border)
                 }
             }
 
@@ -396,6 +447,7 @@ fun HomeScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
                             .padding(bottom = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -418,11 +470,52 @@ fun HomeScreen(
                                         text = label,
                                         style = MaterialTheme.typography.labelMedium,
                                         color = if (selected) cs.onSurface else cs.onSurfaceVariant,
+                                        maxLines = 1,
                                     )
                                 }
                             }
                         }
-                        Spacer(modifier = Modifier.weight(1f))
+                        if (onDraftAiAgenda != null) {
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = cs.background,
+                                border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.7f)),
+                                onClick = {
+                                    if (!isDraftingAgenda) {
+                                        isDraftingAgenda = true
+                                        aiAgendaError = null
+                                        scope.launch {
+                                            onDraftAiAgenda(briefingEvening)
+                                                .onSuccess { text -> aiAgendaText = text }
+                                                .onFailure { err -> aiAgendaError = err.localizedMessage ?: "Agenda draft failed." }
+                                            isDraftingAgenda = false
+                                        }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("home_ai_draft_agenda"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = "AI draft agenda",
+                                        tint = cs.primary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = if (isDraftingAgenda) "Drafting…" else "AI Agenda",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = cs.primary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
                         Surface(
                             shape = MaterialTheme.shapes.small,
                             color = cs.background,
@@ -447,7 +540,92 @@ fun HomeScreen(
                                     text = "Remind",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = cs.onSurface,
+                                    maxLines = 1,
                                 )
+                            }
+                        }
+                    }
+
+                    aiAgendaError?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaxMonoLabel,
+                            color = cs.error,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+
+                    if (!aiAgendaText.isNullOrBlank()) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = cs.surfaceContainerLow,
+                            border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 12.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = if (briefingEvening) "AI EVENING WRAP-UP" else "AI MORNING AGENDA",
+                                    style = MaxMonoLabel,
+                                    color = cs.primary,
+                                )
+                                Text(
+                                    text = aiAgendaText!!,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = cs.onSurface,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = if (isSpeakingBriefing) cs.primary else cs.background,
+                                        border = BorderStroke(1.dp, if (isSpeakingBriefing) cs.primary else cs.onSurface),
+                                        onClick = {
+                                            if (isSpeakingBriefing) {
+                                                MaxAlertTtsPlayer.stopTts()
+                                                isSpeakingBriefing = false
+                                            } else {
+                                                isSpeakingBriefing = true
+                                                MaxAlertTtsPlayer.speakOnce(
+                                                    context = context,
+                                                    text = aiAgendaText!!,
+                                                    language = replyLanguage,
+                                                    speechRate = ttsSpeechRate,
+                                                    usageAlarm = false,
+                                                    onComplete = { isSpeakingBriefing = false },
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("home_ai_agenda_speak"),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.padding(horizontal = 12.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isSpeakingBriefing) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
+                                                contentDescription = if (isSpeakingBriefing) "Stop reading" else "Read agenda aloud",
+                                                tint = if (isSpeakingBriefing) cs.onPrimary else cs.onSurface,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Text(
+                                                text = if (isSpeakingBriefing) "Stop" else "Read aloud",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (isSpeakingBriefing) cs.onPrimary else cs.onSurface,
+                                            )
+                                        }
+                                    }
+                                    TextButton(
+                                        onClick = { aiAgendaText = null },
+                                        modifier = Modifier.height(48.dp),
+                                    ) { Text("Dismiss", color = cs.onSurfaceVariant) }
+                                }
                             }
                         }
                     }
@@ -507,7 +685,7 @@ fun HomeScreen(
                                             modifier = Modifier.padding(horizontal = 12.dp),
                                         ) {
                                             Icon(
-                                                imageVector = if (isSpeakingBriefing) Icons.Rounded.Stop else Icons.Rounded.VolumeUp,
+                                                imageVector = if (isSpeakingBriefing) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
                                                 contentDescription = if (isSpeakingBriefing) "Stop reading" else "Read aloud",
                                                 tint = if (isSpeakingBriefing) cs.onPrimary else cs.onSurface,
                                                 modifier = Modifier.size(16.dp),

@@ -72,6 +72,7 @@ fun AssistantScreen(
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
     val researchState by viewModel.researchState.collectAsStateWithLifecycle()
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
+    val lastUndoDescription by viewModel.lastUndoDescription.collectAsStateWithLifecycle()
 
     LaunchedEffect(activeProfileId) {
         viewModel.switchProfile(activeProfileId)
@@ -294,6 +295,7 @@ fun AssistantScreen(
                         onSelectRole = viewModel::selectRole,
                         onToggleSearch = viewModel::toggleWebSearch,
                         onToggleMemories = viewModel::toggleIncludeMemories,
+                        onToggleAppControl = viewModel::toggleAppControl,
                         onAttachNote = viewModel::attachNote,
                         onLoadThread = viewModel::loadThread,
                         onDeleteThread = viewModel::deleteThread,
@@ -311,6 +313,10 @@ fun AssistantScreen(
                         },
                         onClearChat = viewModel::clearChat,
                         onOpenResearch = { modeIndex = 2 },
+                        lastUndoDescription = lastUndoDescription,
+                        onUndoLastCommand = viewModel::undoLastCommand,
+                        onConfirmPendingCommand = viewModel::confirmPendingCommand,
+                        onDismissPendingCommand = viewModel::dismissPendingCommand,
                     )
                     1 -> VoiceLiveTab(
                         state = voiceState,

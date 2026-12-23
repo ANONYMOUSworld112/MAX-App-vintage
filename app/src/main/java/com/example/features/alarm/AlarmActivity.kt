@@ -42,6 +42,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -71,6 +73,13 @@ import com.example.domain.models.VaultNote
 import com.example.services.audio_playback.AudioPlaybackService
 import com.example.ui.theme.MaxTheme
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val AlarmBgOrange = Color(0xFFDD5B2C)
+private val AlarmInk = Color(0xFF12100E)
+private val AlarmPaper = Color(0xFFF6F2EC)
 
 /**
  * Full-bleed editorial alarm screen displaying the alarm time, reminder title,
@@ -96,6 +105,7 @@ class AlarmActivity : ComponentActivity() {
         val alarmId = intent.getStringExtra(MaxConstants.EXTRA_ALARM_ID).orEmpty()
         currentAlarmId = alarmId
         val actionId = intent.getStringExtra(MaxConstants.EXTRA_ACTION_ID).orEmpty()
+        val isPreviewMode = actionId == PREVIEW_ALARM_ACTION_ID
         val container = (application as MaxApplication).container
 
         setContent {
@@ -104,10 +114,18 @@ class AlarmActivity : ComponentActivity() {
             var showChallenge by remember { mutableStateOf(false) }
             var activeMode by remember { mutableStateOf(NotificationAlertMode.SOUND) }
             var spokenPreview by remember { mutableStateOf("") }
+            var isReadingIdea by remember { mutableStateOf(false) }
+            var replyLang by remember { mutableStateOf(com.example.core.datastore.ReplyLanguage.ENGLISH) }
+            var speechRate by remember { mutableFloatStateOf(1.0f) }
+            var snoozeMinutes by remember { mutableIntStateOf(MaxConstants.DEFAULT_SNOOZE_MINUTES) }
 
             LaunchedEffect(actionId, alarmId) {
                 val prefs = container.preferencesRepository.getSnapshot()
-                val loaded = if (actionId != "max_diagnostic_test_alarm") {
+                MaxAlertTtsPlayer.syncVoicePreferences(prefs)
+                replyLang = prefs.replyLanguage
+                speechRate = prefs.ttsSpeechRate
+                snoozeMinutes = prefs.defaultSnoozeMinutes
+                val loaded = if (actionId != "max_diagnostic_test_alarm" && !isPreviewMode) {
                     container.actionRepository.getActionById(actionId)
                 } else null
                 actionItem = loaded
@@ -115,9 +133,11 @@ class AlarmActivity : ComponentActivity() {
                 if (srcId != null && !loaded.sourceNoteDeleted) {
                     linkedNote = container.noteRepository.getNoteById(srcId)
                 }
-                val title = loaded?.title ?: if (actionId == "max_diagnostic_test_alarm") {
-                    "MAX Diagnostic Test Alarm"
-                } else "Scheduled reminder"
+                val title = loaded?.title ?: when {
+                    isPreviewMode -> "Send the Acme proposal"
+                    actionId == "max_diagnostic_test_alarm" -> "MAX Diagnostic Test Alarm"
+                    else -> "Scheduled reminder"
+                }
                 val effectiveMode = MaxAlertTtsPlayer.resolveEffectiveAlertMode(
                     reminderMode = loaded?.alertMode ?: ReminderAlertMode.DEFAULT,
                     globalDefault = prefs.defaultAlertMode,
@@ -134,7 +154,7 @@ class AlarmActivity : ComponentActivity() {
                 )
                 activeMode = effectiveMode
                 spokenPreview = spoken
-                if (alarmId.isNotBlank()) {
+                if (alarmId.isNotBlank() && !isPreviewMode) {
                     AlarmRingtoneController.start(
                         context = this@AlarmActivity,
                         alarmId = alarmId,
@@ -151,14 +171,20 @@ class AlarmActivity : ComponentActivity() {
             val ctx = LocalContext.current
 
             fun clearNotification() {
+                if (isPreviewMode) return
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.cancel(alarmId.hashCode())
             }
 
             fun completeAlarm() {
+                MaxAlertTtsPlayer.stopTts()
                 AlarmRingtoneController.stop(alarmId.ifBlank { null })
                 AudioPlaybackService.stop(ctx)
                 clearNotification()
+                if (isPreviewMode) {
+                    finish()
+                    return
+                }
                 lifecycleScope.launch {
                     if (actionId == "max_diagnostic_test_alarm") {
                         container.alarmScheduler.cancelForAction(actionId)
@@ -169,40 +195,52 @@ class AlarmActivity : ComponentActivity() {
                 }
             }
 
-            fun snoozeAlarm() {
+            fun snoozeAlarm(minutes: Int = snoozeMinutes) {
+                MaxAlertTtsPlayer.stopTts()
                 AlarmRingtoneController.stop(alarmId.ifBlank { null })
                 AudioPlaybackService.stop(ctx)
                 clearNotification()
+                if (isPreviewMode) {
+                    finish()
+                    return
+                }
                 lifecycleScope.launch {
-                    container.alarmScheduler.snoozeAlarm(alarmId)
+                    container.alarmScheduler.snoozeAlarm(alarmId, minutes)
                     finish()
                 }
             }
 
             MaxTheme(darkTheme = true) {
-                val cs = MaterialTheme.colorScheme
-                val title = actionItem?.title ?: if (actionId == "max_diagnostic_test_alarm") {
-                    "MAX Diagnostic Test Alarm"
-                } else {
-                    "Reminder"
+                val title = actionItem?.title ?: when {
+                    isPreviewMode -> "Send the Acme proposal"
+                    actionId == "max_diagnostic_test_alarm" -> "MAX Diagnostic Test Alarm"
+                    else -> "Scheduled reminder"
                 }
                 val dueMs = actionItem?.dueAtMs ?: System.currentTimeMillis()
+                val formattedHourMin = remember(dueMs) {
+                    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(dueMs))
+                }
                 val sourceNoteDeleted = actionItem?.sourceNoteDeleted == true
                 val hasClip = linkedNote != null && !sourceNoteDeleted
                 val isPlayingClip = playback.isPlaying && playback.noteId == linkedNote?.id
                 val readingAloud = activeMode == NotificationAlertMode.SPEAK ||
                     activeMode == NotificationAlertMode.SOUND_AND_SPEAK
                 val statusSubtitle = when {
+                    isPreviewMode -> "Preview mode · Tap Hear the idea to test your voice."
                     sourceNoteDeleted -> "Rings until you finish. Original voice note was removed."
-                    readingAloud -> "Reading aloud. Rings until you finish."
+                    readingAloud || isReadingIdea -> "Reading aloud. Rings until you finish."
                     else -> "Rings until you finish."
                 }
                 val buttonShape = RoundedCornerShape(4.dp)
 
-                LaunchedEffect(isPlayingClip) {
+                var clipWasPlaying by remember { mutableStateOf(false) }
+                LaunchedEffect(isPlayingClip, isPreviewMode) {
+                    if (isPreviewMode) return@LaunchedEffect
                     if (isPlayingClip) {
+                        clipWasPlaying = true
                         AlarmRingtoneController.pauseForClip()
-                    } else if (currentAlarmId.isNotBlank() && !isFinishing) {
+                    } else if (clipWasPlaying && !isReadingIdea && currentAlarmId.isNotBlank() && !isFinishing) {
+                        clipWasPlaying = false
                         AlarmRingtoneController.resumeAfterClip(ctx)
                     }
                 }
@@ -210,22 +248,22 @@ class AlarmActivity : ComponentActivity() {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(cs.primary)
+                        .background(AlarmBgOrange)
                         .windowInsetsPadding(WindowInsets.safeDrawing),
                 ) {
-                    // Rotated vertical brand wordmark along the right edge
+                    // Giant rotated vertical MAX wordmark along the right edge
                     Text(
                         text = "MAX",
-                        fontSize = 150.sp,
-                        lineHeight = 150.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 158.sp,
+                        lineHeight = 148.sp,
+                        fontWeight = FontWeight.Black,
                         letterSpacing = (-6).sp,
-                        color = cs.onPrimary,
+                        color = AlarmInk,
                         maxLines = 1,
                         softWrap = false,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(top = 30.dp)
+                            .padding(top = 18.dp, end = 4.dp)
                             .layout { measurable, constraints ->
                                 val placeable = measurable.measure(
                                     constraints.copy(
@@ -235,7 +273,7 @@ class AlarmActivity : ComponentActivity() {
                                 )
                                 layout(placeable.height, placeable.width) {
                                     placeable.placeWithLayer(
-                                        x = (placeable.height - placeable.width) / 2 + 6.dp.roundToPx(),
+                                        x = (placeable.height - placeable.width) / 2 + 12.dp.roundToPx(),
                                         y = (placeable.width - placeable.height) / 2,
                                     ) {
                                         rotationZ = 90f
@@ -247,50 +285,50 @@ class AlarmActivity : ComponentActivity() {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(start = 22.dp, end = 22.dp, top = 28.dp, bottom = 32.dp),
+                            .padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 32.dp),
                     ) {
                         Text(
-                            text = "Alarm ringing",
+                            text = if (isPreviewMode) "Alarm preview" else "Alarm ringing",
                             style = MaterialTheme.typography.titleLarge.copy(
-                                fontSize = 16.sp,
-                                lineHeight = 20.sp,
+                                fontSize = 17.sp,
+                                lineHeight = 22.sp,
                                 fontWeight = FontWeight.ExtraBold,
                             ),
-                            color = cs.onPrimary,
+                            color = AlarmInk,
                             modifier = Modifier.semantics { heading() },
                         )
 
                         Spacer(modifier = Modifier.weight(1f))
 
-                        // Time and reminder title kept clear of the right-edge wordmark
+                        // Bold time display matching screenshot proportions
                         Text(
-                            text = TimeFormatters.formatTime(dueMs),
+                            text = formattedHourMin,
                             style = MaterialTheme.typography.displayLarge.copy(
-                                fontSize = 96.sp,
-                                lineHeight = 98.sp,
+                                fontSize = 94.sp,
+                                lineHeight = 96.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                letterSpacing = (-2.88).sp,
+                                letterSpacing = (-3.2).sp,
                             ),
-                            color = cs.onPrimary,
+                            color = AlarmInk,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(end = 96.dp),
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier.padding(end = 90.dp),
                         )
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
                             text = title,
                             style = MaterialTheme.typography.displaySmall.copy(
-                                fontSize = 36.sp,
-                                lineHeight = 40.sp,
+                                fontSize = 39.sp,
+                                lineHeight = 43.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                letterSpacing = (-0.72).sp,
+                                letterSpacing = (-0.9).sp,
                             ),
-                            color = cs.onPrimary,
+                            color = AlarmInk,
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(end = 16.dp),
+                            modifier = Modifier.padding(end = 18.dp),
                         )
 
                         Spacer(modifier = Modifier.height(14.dp))
@@ -299,24 +337,13 @@ class AlarmActivity : ComponentActivity() {
                             text = statusSubtitle,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontSize = 15.sp,
-                                lineHeight = 19.sp,
+                                lineHeight = 20.sp,
                                 fontWeight = FontWeight.SemiBold,
                             ),
-                            color = cs.onPrimary,
+                            color = AlarmInk,
                         )
 
-                        if (readingAloud && spokenPreview.isNotBlank() && spokenPreview != title) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "\"${spokenPreview.take(120)}\"",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onPrimary.copy(alpha = 0.85f),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(40.dp))
+                        Spacer(modifier = Modifier.height(52.dp))
 
                         if (showChallenge) {
                             val challenge = actionItem?.dismissChallenge ?: DismissChallenge.TAP
@@ -326,12 +353,14 @@ class AlarmActivity : ComponentActivity() {
                                 onCancel = { showChallenge = false },
                             )
                         } else {
-                            if (hasClip && linkedNote != null) {
-                                val note = linkedNote!!
-                                val start = actionItem?.sourceStartMs ?: 0L
-                                val end = actionItem?.sourceEndMs?.takeIf { it > start }
-                                OutlinedButton(
-                                    onClick = {
+                            // Always-visible "Hear the idea" button matching screenshot
+                            val activeHearing = isPlayingClip || isReadingIdea
+                            OutlinedButton(
+                                onClick = {
+                                    if (hasClip && linkedNote != null) {
+                                        val note = linkedNote!!
+                                        val start = actionItem?.sourceStartMs ?: 0L
+                                        val end = actionItem?.sourceEndMs?.takeIf { it > start }
                                         if (isPlayingClip) {
                                             AudioPlaybackService.stop(ctx)
                                             AlarmRingtoneController.resumeAfterClip(ctx)
@@ -346,50 +375,57 @@ class AlarmActivity : ComponentActivity() {
                                                 endMs = end,
                                             )
                                         }
-                                    },
-                                    shape = buttonShape,
-                                    border = BorderStroke(2.dp, cs.onPrimary),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = Color.Transparent,
-                                        contentColor = cs.onPrimary,
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(56.dp)
-                                        .testTag("alarm_hear_idea_button"),
-                                ) {
-                                    if (isPlayingClip) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Stop,
-                                            contentDescription = "Stop clip",
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "Stop clip",
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                            ),
-                                        )
                                     } else {
-                                        Icon(
-                                            imageVector = Icons.Rounded.GraphicEq,
-                                            contentDescription = "Hear the idea",
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "Hear the idea",
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                            ),
-                                        )
+                                        if (isReadingIdea) {
+                                            MaxAlertTtsPlayer.stopTts()
+                                            isReadingIdea = false
+                                            AlarmRingtoneController.resumeAfterClip(ctx)
+                                        } else {
+                                            isReadingIdea = true
+                                            AlarmRingtoneController.pauseForClip()
+                                            val textToSpeak = spokenPreview.ifBlank { title }
+                                            MaxAlertTtsPlayer.speakOnce(
+                                                context = ctx,
+                                                text = textToSpeak,
+                                                language = replyLang,
+                                                speechRate = speechRate,
+                                                usageAlarm = true,
+                                                onComplete = {
+                                                    isReadingIdea = false
+                                                    if (!isFinishing) {
+                                                        AlarmRingtoneController.resumeAfterClip(ctx)
+                                                    }
+                                                },
+                                            )
+                                        }
                                     }
-                                }
-                                Spacer(modifier = Modifier.height(12.dp))
+                                },
+                                shape = buttonShape,
+                                border = BorderStroke(1.5.dp, AlarmInk),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = Color.Transparent,
+                                    contentColor = AlarmInk,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(56.dp)
+                                    .testTag("alarm_hear_idea_button"),
+                            ) {
+                                Text(
+                                    text = if (activeHearing) {
+                                        if (hasClip) "Stop clip" else "Stop reading"
+                                    } else {
+                                        "Hear the idea"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = AlarmInk,
+                                )
                             }
+
+                            Spacer(modifier = Modifier.height(12.dp))
 
                             Button(
                                 onClick = {
@@ -399,8 +435,8 @@ class AlarmActivity : ComponentActivity() {
                                 },
                                 shape = buttonShape,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = cs.onPrimary,
-                                    contentColor = cs.onSurface,
+                                    containerColor = AlarmInk,
+                                    contentColor = AlarmPaper,
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -416,13 +452,13 @@ class AlarmActivity : ComponentActivity() {
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
 
                             TextButton(
-                                onClick = { snoozeAlarm() },
+                                onClick = { snoozeAlarm(snoozeMinutes) },
                                 shape = buttonShape,
                                 colors = ButtonDefaults.textButtonColors(
-                                    contentColor = cs.onPrimary,
+                                    contentColor = AlarmInk,
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -430,12 +466,45 @@ class AlarmActivity : ComponentActivity() {
                                     .testTag("alarm_snooze_button"),
                             ) {
                                 Text(
-                                    text = "Snooze 10 minutes",
+                                    text = "Snooze $snoozeMinutes minutes",
                                     style = MaterialTheme.typography.labelLarge.copy(
-                                        fontSize = 14.sp,
+                                        fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     ),
                                 )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            ) {
+                                listOf(5, 10, 15, 30).forEach { mins ->
+                                    val selected = snoozeMinutes == mins
+                                    Surface(
+                                        shape = buttonShape,
+                                        color = if (selected) AlarmInk else Color.Transparent,
+                                        border = BorderStroke(1.dp, AlarmInk.copy(alpha = 0.65f)),
+                                        onClick = { snoozeMinutes = mins },
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("alarm_snooze_preset_$mins"),
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 12.dp),
+                                        ) {
+                                            Text(
+                                                text = "${mins}m",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                ),
+                                                color = if (selected) AlarmPaper else AlarmInk,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -446,9 +515,14 @@ class AlarmActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (isFinishing) {
+            MaxAlertTtsPlayer.stopTts()
             AlarmRingtoneController.stop(currentAlarmId.ifBlank { null })
         }
         super.onDestroy()
+    }
+
+    companion object {
+        const val PREVIEW_ALARM_ACTION_ID = "max_preview_alarm_ui"
     }
 }
 

@@ -122,9 +122,9 @@ fun buildFlashcardDeck(items: List<StudyItemEntity>): List<DeckCard> {
 
 private fun localeForLanguage(lang: ReplyLanguage): Locale = when (lang) {
     ReplyLanguage.ENGLISH -> Locale.US
-    ReplyLanguage.TELUGU -> Locale("te", "IN")
-    ReplyLanguage.HINDI -> Locale("hi", "IN")
-    ReplyLanguage.TAMIL -> Locale("ta", "IN")
+    ReplyLanguage.TELUGU -> Locale.forLanguageTag("te-IN")
+    ReplyLanguage.HINDI -> Locale.forLanguageTag("hi-IN")
+    ReplyLanguage.TAMIL -> Locale.forLanguageTag("ta-IN")
 }
 
 @Composable

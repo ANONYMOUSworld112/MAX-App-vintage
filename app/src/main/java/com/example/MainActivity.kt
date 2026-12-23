@@ -6,9 +6,12 @@ import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
@@ -18,6 +21,7 @@ import com.example.core.common.configureAppCheck
 import com.example.core.datastore.MaxUserPreferences
 import com.example.core.datastore.ThemeMode
 import com.example.core.navigation.MaxAppRoot
+import com.example.core.notifications.MaxAlertTtsPlayer
 import com.example.core.security.AppLockOverlay
 import com.example.core.security.MaxAppLock
 import com.example.ui.theme.MaxColorPalette
@@ -25,13 +29,15 @@ import com.example.ui.theme.MaxTheme
 
 class MainActivity : FragmentActivity() {
     private var deepLinkNoteId by mutableStateOf<String?>(null)
-    private var deepLinkStartMs by mutableStateOf(0L)
+    private var deepLinkStartMs by mutableLongStateOf(0L)
     private var deepLinkEndMs by mutableStateOf<Long?>(null)
     private var navTarget by mutableStateOf<String?>(null)
     private var isUnlocked by mutableStateOf(false)
     private var lockError by mutableStateOf<String?>(null)
     private var appLockActive by mutableStateOf(false)
     private var promptInFlight = false
+    private var hasAutoPromptedThisLock = false
+    private var justPausedByOwnPrompt = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,10 +51,23 @@ class MainActivity : FragmentActivity() {
         val container = (application as MaxApplication).container
 
         setContent {
-            val prefs by container.preferencesRepository.preferencesFlow
-                .collectAsStateWithLifecycle(initialValue = MaxUserPreferences())
+            val loadedPrefs by container.preferencesRepository.preferencesFlow
+                .collectAsStateWithLifecycle(initialValue = null)
+            val prefs = loadedPrefs
+
+            if (prefs == null) {
+                MaxTheme(darkTheme = true) {
+                    androidx.compose.foundation.layout.Box(
+                        modifier = androidx.compose.ui.Modifier
+                            .fillMaxSize()
+                            .background(androidx.compose.material3.MaterialTheme.colorScheme.background),
+                    )
+                }
+                return@setContent
+            }
 
             appLockActive = prefs.biometricAppLockEnabled
+            MaxAlertTtsPlayer.syncVoicePreferences(prefs)
 
             val darkTheme = when (prefs.themeMode) {
                 ThemeMode.DARK -> true
@@ -70,10 +89,12 @@ class MainActivity : FragmentActivity() {
                 enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
             }
 
-            val mustShowLock = prefs.biometricAppLockEnabled && !isUnlocked && MaxAppLock.canAuthenticate(this)
+            val canAuth = MaxAppLock.canAuthenticate(this)
+            val mustShowLock = prefs.biometricAppLockEnabled && !isUnlocked
 
             LaunchedEffect(mustShowLock) {
-                if (mustShowLock && !promptInFlight) {
+                if (mustShowLock && canAuth && !promptInFlight && !hasAutoPromptedThisLock && hasWindowFocus()) {
+                    hasAutoPromptedThisLock = true
                     triggerBiometricUnlock()
                 }
             }
@@ -82,7 +103,20 @@ class MainActivity : FragmentActivity() {
                 if (mustShowLock) {
                     AppLockOverlay(
                         errorMessage = lockError,
-                        onUnlockClick = { triggerBiometricUnlock() },
+                        canAuthenticate = canAuth,
+                        onUnlockClick = {
+                            if (MaxAppLock.canAuthenticate(this@MainActivity)) {
+                                promptInFlight = false
+                                triggerBiometricUnlock()
+                            } else {
+                                lockError = "No biometric or device screen lock is enrolled yet."
+                            }
+                        },
+                        onOpenSecuritySettings = {
+                            runCatching {
+                                startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS))
+                            }
+                        },
                     )
                 } else {
                     MaxAppRoot(
@@ -98,6 +132,15 @@ class MainActivity : FragmentActivity() {
                             deepLinkEndMs = null
                             navTarget = null
                         },
+                        onLockAppNow = {
+                            isUnlocked = false
+                            lockError = null
+                            hasAutoPromptedThisLock = false
+                            if (MaxAppLock.canAuthenticate(this@MainActivity)) {
+                                hasAutoPromptedThisLock = true
+                                triggerBiometricUnlock()
+                            }
+                        },
                     )
                 }
             }
@@ -107,8 +150,44 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         if (appLockActive && !isChangingConfigurations) {
-            isUnlocked = false
-            lockError = null
+            if (promptInFlight) {
+                justPausedByOwnPrompt = true
+            } else {
+                isUnlocked = false
+                lockError = null
+                hasAutoPromptedThisLock = false
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (justPausedByOwnPrompt) {
+            justPausedByOwnPrompt = false
+        }
+        if (appLockActive && !isUnlocked && !promptInFlight && !hasAutoPromptedThisLock) {
+            window.decorView.post {
+                if (hasWindowFocus() && appLockActive && !isUnlocked && !promptInFlight && !hasAutoPromptedThisLock) {
+                    if (MaxAppLock.canAuthenticate(this)) {
+                        hasAutoPromptedThisLock = true
+                        triggerBiometricUnlock()
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && appLockActive && !isUnlocked && !promptInFlight && !hasAutoPromptedThisLock) {
+            window.decorView.post {
+                if (hasWindowFocus() && appLockActive && !isUnlocked && !promptInFlight && !hasAutoPromptedThisLock) {
+                    if (MaxAppLock.canAuthenticate(this)) {
+                        hasAutoPromptedThisLock = true
+                        triggerBiometricUnlock()
+                    }
+                }
+            }
         }
     }
 
@@ -120,11 +199,14 @@ class MainActivity : FragmentActivity() {
             activity = this,
             onSuccess = {
                 promptInFlight = false
+                justPausedByOwnPrompt = false
                 isUnlocked = true
                 lockError = null
+                hasAutoPromptedThisLock = false
             },
             onError = { msg ->
                 promptInFlight = false
+                justPausedByOwnPrompt = false
                 lockError = msg
             },
         )

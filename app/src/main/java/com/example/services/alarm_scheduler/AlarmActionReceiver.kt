@@ -23,7 +23,10 @@ class AlarmActionReceiver : BroadcastReceiver() {
             try {
                 val container = (context.applicationContext as MaxApplication).container
                 when (intent.action) {
-                    MaxConstants.ACTION_SNOOZE_ALARM -> container.alarmScheduler.snoozeAlarm(alarmId)
+                    MaxConstants.ACTION_SNOOZE_ALARM -> {
+                        val snoozeMins = container.preferencesRepository.getSnapshot().defaultSnoozeMinutes
+                        container.alarmScheduler.snoozeAlarm(alarmId, snoozeMins)
+                    }
                     MaxConstants.ACTION_DISMISS_ALARM -> {
                         if (actionId == "max_diagnostic_test_alarm") {
                             container.alarmScheduler.cancelForAction(actionId)

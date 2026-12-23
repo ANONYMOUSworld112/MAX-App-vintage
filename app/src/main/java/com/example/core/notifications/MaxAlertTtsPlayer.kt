@@ -12,9 +12,18 @@ import android.provider.OpenableColumns
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import com.example.MaxApplication
+import com.example.core.datastore.MaxUserPreferences
 import com.example.core.datastore.NotificationAlertMode
 import com.example.core.datastore.ReplyLanguage
+import com.example.core.datastore.VoiceProvider
 import com.example.domain.models.ReminderAlertMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Locale
 
 /**
@@ -25,12 +34,26 @@ import java.util.Locale
 object MaxAlertTtsPlayer {
     private const val TAG = "MaxAlertTtsPlayer"
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val cloudScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
     private var previewPlayer: MediaPlayer? = null
 
     @Volatile
     private var previewTts: TextToSpeech? = null
+
+    @Volatile
+    private var cloudTtsJob: Job? = null
+
+    @Volatile
+    private var cloudMediaPlayer: MediaPlayer? = null
+
+    @Volatile
+    private var activeVoicePrefs: MaxUserPreferences? = null
+
+    fun syncVoicePreferences(prefs: MaxUserPreferences) {
+        activeVoicePrefs = prefs
+    }
 
     /**
      * Pure resolver: combines a per-reminder mode with the global Settings default.
@@ -113,9 +136,9 @@ object MaxAlertTtsPlayer {
 
     fun localeForLanguage(lang: ReplyLanguage): Locale = when (lang) {
         ReplyLanguage.ENGLISH -> Locale.US
-        ReplyLanguage.TELUGU -> Locale("te", "IN")
-        ReplyLanguage.HINDI -> Locale("hi", "IN")
-        ReplyLanguage.TAMIL -> Locale("ta", "IN")
+        ReplyLanguage.TELUGU -> Locale.forLanguageTag("te-IN")
+        ReplyLanguage.HINDI -> Locale.forLanguageTag("hi-IN")
+        ReplyLanguage.TAMIL -> Locale.forLanguageTag("ta-IN")
     }
 
     /**
@@ -175,7 +198,9 @@ object MaxAlertTtsPlayer {
     }
 
     /**
-     * Speaks [text] once via Android TextToSpeech with clean lifecycle shutdown on completion.
+     * Speaks [text] once via the configured Voice API provider (Gemini TTS, ElevenLabs,
+     * OpenAI TTS), falling back smoothly to on-device Android TextToSpeech if no key is
+     * configured or if the network request fails.
      */
     @Synchronized
     fun speakOnce(
@@ -193,6 +218,297 @@ object MaxAlertTtsPlayer {
             return
         }
 
+        val appContext = context.applicationContext
+        val cachedPrefs = activeVoicePrefs
+        val provider = cachedPrefs?.voiceProvider ?: VoiceProvider.SYSTEM_TTS
+        if (provider != VoiceProvider.SYSTEM_TTS && cachedPrefs != null) {
+            val started = tryCloudSpeak(
+                appContext = appContext,
+                text = cleanText,
+                prefs = cachedPrefs,
+                usageAlarm = usageAlarm,
+                onStatus = null,
+                onComplete = onComplete,
+                fallbackToSystem = {
+                    mainHandler.post {
+                        speakSystemTtsOnce(appContext, cleanText, language, speechRate, usageAlarm, onComplete)
+                    }
+                },
+            )
+            if (started) return
+        }
+
+        // If prefs weren't synced yet (e.g., cold boot AlarmReceiver), read quickly in background
+        if (cachedPrefs == null && appContext is MaxApplication) {
+            cloudTtsJob = cloudScope.launch {
+                val snap = runCatching { appContext.container.preferencesRepository.getSnapshot() }.getOrNull()
+                if (snap != null) {
+                    activeVoicePrefs = snap
+                    if (snap.voiceProvider != VoiceProvider.SYSTEM_TTS) {
+                        val ok = tryCloudSpeakSuspended(appContext, cleanText, snap, usageAlarm, onComplete)
+                        if (ok) return@launch
+                    }
+                }
+                mainHandler.post {
+                    speakSystemTtsOnce(appContext, cleanText, language, speechRate, usageAlarm, onComplete)
+                }
+            }
+            return
+        }
+
+        speakSystemTtsOnce(appContext, cleanText, language, speechRate, usageAlarm, onComplete)
+    }
+
+    /**
+     * Tests the chosen voice provider directly from Settings and surfaces live status text.
+     */
+    fun previewVoiceWithStatus(
+        context: Context,
+        text: String,
+        prefs: MaxUserPreferences,
+        onStatus: (String, Boolean) -> Unit,
+        onComplete: () -> Unit,
+    ) {
+        stopTts()
+        val cleanText = text.trim().ifBlank { "Hello! This is MAX speaking." }
+        val appContext = context.applicationContext
+        if (prefs.voiceProvider == VoiceProvider.SYSTEM_TTS) {
+            mainHandler.post { onStatus("Playing with on-device Android TTS…", false) }
+            speakSystemTtsOnce(
+                context = appContext,
+                cleanText = cleanText,
+                language = prefs.replyLanguage,
+                speechRate = prefs.ttsSpeechRate,
+                usageAlarm = false,
+                onComplete = {
+                    onStatus("Played using on-device TTS.", false)
+                    onComplete()
+                },
+            )
+            return
+        }
+        val started = tryCloudSpeak(
+            appContext = appContext,
+            text = cleanText,
+            prefs = prefs,
+            usageAlarm = false,
+            onStatus = onStatus,
+            onComplete = onComplete,
+            fallbackToSystem = {
+                mainHandler.post {
+                    speakSystemTtsOnce(
+                        context = appContext,
+                        cleanText = cleanText,
+                        language = prefs.replyLanguage,
+                        speechRate = prefs.ttsSpeechRate,
+                        usageAlarm = false,
+                        onComplete = onComplete,
+                    )
+                }
+            },
+        )
+        if (!started) {
+            onStatus("No API key saved for ${prefs.voiceProvider.label}. Falling back to Android TTS.", true)
+            speakSystemTtsOnce(appContext, cleanText, prefs.replyLanguage, prefs.ttsSpeechRate, false, onComplete)
+        }
+    }
+
+    private fun selectedVoiceId(prefs: MaxUserPreferences): String = when (prefs.voiceProvider) {
+        VoiceProvider.GEMINI_TTS -> prefs.geminiTtsVoice
+        VoiceProvider.ELEVENLABS -> prefs.elevenLabsVoiceId
+        VoiceProvider.OPENAI_TTS -> prefs.openAiTtsVoice
+        VoiceProvider.SYSTEM_TTS -> "system"
+    }
+
+    /**
+     * Pre-synthesizes and persists a cloud voice clip for an upcoming alarm reminder
+     * so it plays instantaneously offline with zero network dependency when the alarm fires.
+     */
+    fun precacheAlarmVoice(context: Context, prefs: MaxUserPreferences, text: String) {
+        val cleanText = text.trim()
+        if (cleanText.isEmpty() || prefs.voiceProvider == VoiceProvider.SYSTEM_TTS) return
+        val appContext = context.applicationContext
+        val voice = selectedVoiceId(prefs)
+        val hasKey = when (prefs.voiceProvider) {
+            VoiceProvider.SYSTEM_TTS -> false
+            VoiceProvider.GEMINI_TTS -> prefs.decryptedCustomGeminiApiKey().isNotBlank()
+            VoiceProvider.ELEVENLABS -> prefs.decryptedElevenLabsApiKey().isNotBlank()
+            VoiceProvider.OPENAI_TTS -> prefs.decryptedOpenAiApiKey().isNotBlank()
+        }
+        if (!hasKey) return
+        cloudScope.launch {
+            if (CloudVoiceApiClient.getCachedAlarmAudioFile(appContext, prefs.voiceProvider.name, voice, cleanText) != null) {
+                return@launch
+            }
+            synthesizeForProvider(appContext, cleanText, prefs, cacheForAlarm = true)
+        }
+    }
+
+    private fun tryCloudSpeak(
+        appContext: Context,
+        text: String,
+        prefs: MaxUserPreferences,
+        usageAlarm: Boolean,
+        onStatus: ((String, Boolean) -> Unit)?,
+        onComplete: (() -> Unit)?,
+        fallbackToSystem: () -> Unit,
+    ): Boolean {
+        val hasKey = when (prefs.voiceProvider) {
+            VoiceProvider.SYSTEM_TTS -> false
+            VoiceProvider.GEMINI_TTS -> prefs.decryptedCustomGeminiApiKey().isNotBlank()
+            VoiceProvider.ELEVENLABS -> prefs.decryptedElevenLabsApiKey().isNotBlank()
+            VoiceProvider.OPENAI_TTS -> prefs.decryptedOpenAiApiKey().isNotBlank()
+        }
+        if (!hasKey) return false
+
+        val cached = CloudVoiceApiClient.getCachedAlarmAudioFile(
+            context = appContext,
+            provider = prefs.voiceProvider.name,
+            voice = selectedVoiceId(prefs),
+            text = text,
+        )
+        if (cached != null) {
+            mainHandler.post {
+                onStatus?.invoke("Playing cached ${prefs.voiceProvider.label} clip (offline ready).", false)
+                playSynthesizedFile(appContext, cached, usageAlarm, onComplete, fallbackToSystem)
+            }
+            return true
+        }
+
+        cloudTtsJob = cloudScope.launch {
+            onStatus?.let { cb -> mainHandler.post { cb("Generating audio via ${prefs.voiceProvider.label}…", false) } }
+            val result = synthesizeForProvider(appContext, text, prefs, cacheForAlarm = usageAlarm)
+            result.onSuccess { file ->
+                mainHandler.post {
+                    onStatus?.invoke("Playing via ${prefs.voiceProvider.label}.", false)
+                    playSynthesizedFile(appContext, file, usageAlarm, onComplete, fallbackToSystem)
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "Cloud TTS (${prefs.voiceProvider}) failed; falling back to Android TTS: ${err.message}")
+                onStatus?.let { cb ->
+                    mainHandler.post {
+                        cb("${err.message ?: "Voice API failed."} Using Android TTS fallback.", true)
+                    }
+                }
+                fallbackToSystem()
+            }
+        }
+        return true
+    }
+
+    private suspend fun tryCloudSpeakSuspended(
+        appContext: Context,
+        text: String,
+        prefs: MaxUserPreferences,
+        usageAlarm: Boolean,
+        onComplete: (() -> Unit)?,
+    ): Boolean {
+        val cached = CloudVoiceApiClient.getCachedAlarmAudioFile(
+            context = appContext,
+            provider = prefs.voiceProvider.name,
+            voice = selectedVoiceId(prefs),
+            text = text,
+        )
+        val file = cached ?: synthesizeForProvider(appContext, text, prefs, cacheForAlarm = usageAlarm).getOrNull() ?: return false
+        mainHandler.post {
+            playSynthesizedFile(appContext, file, usageAlarm, onComplete) {
+                speakSystemTtsOnce(appContext, text, prefs.replyLanguage, prefs.ttsSpeechRate, usageAlarm, onComplete)
+            }
+        }
+        return true
+    }
+
+    private suspend fun synthesizeForProvider(
+        appContext: Context,
+        text: String,
+        prefs: MaxUserPreferences,
+        cacheForAlarm: Boolean = false,
+    ): Result<File> {
+        val result = when (prefs.voiceProvider) {
+            VoiceProvider.GEMINI_TTS -> CloudVoiceApiClient.synthesizeGeminiTtsToFile(
+                context = appContext,
+                apiKey = prefs.decryptedCustomGeminiApiKey(),
+                text = text,
+                voiceName = prefs.geminiTtsVoice,
+            )
+            VoiceProvider.ELEVENLABS -> CloudVoiceApiClient.synthesizeElevenLabsToFile(
+                context = appContext,
+                apiKey = prefs.decryptedElevenLabsApiKey(),
+                text = text,
+                voiceId = prefs.elevenLabsVoiceId,
+            )
+            VoiceProvider.OPENAI_TTS -> CloudVoiceApiClient.synthesizeOpenAiToFile(
+                context = appContext,
+                apiKey = prefs.decryptedOpenAiApiKey(),
+                text = text,
+                voice = prefs.openAiTtsVoice,
+            )
+            VoiceProvider.SYSTEM_TTS -> Result.failure(IllegalStateException("System TTS selected"))
+        }
+        if (cacheForAlarm) {
+            val rawFile = result.getOrNull()
+            if (rawFile != null) {
+                val cached = CloudVoiceApiClient.saveAlarmAudioToCache(
+                    context = appContext,
+                    provider = prefs.voiceProvider.name,
+                    voice = selectedVoiceId(prefs),
+                    text = text,
+                    sourceFile = rawFile,
+                )
+                if (cached != null) return Result.success(cached)
+            }
+        }
+        return result
+    }
+
+    @Synchronized
+    private fun playSynthesizedFile(
+        appContext: Context,
+        file: File,
+        usageAlarm: Boolean,
+        onComplete: (() -> Unit)?,
+        onFailure: () -> Unit,
+    ) {
+        stopCloudMediaOnly()
+        runCatching {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(if (usageAlarm) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(attrs)
+                setDataSource(file.absolutePath)
+                isLooping = false
+                setOnCompletionListener {
+                    stopCloudMediaOnly()
+                    onComplete?.let { cb -> mainHandler.post(cb) }
+                }
+                setOnErrorListener { _, what, extra ->
+                    Log.w(TAG, "Cloud TTS MediaPlayer error what=$what extra=$extra")
+                    stopCloudMediaOnly()
+                    onFailure()
+                    true
+                }
+                prepare()
+                start()
+            }
+            cloudMediaPlayer = mp
+        }.onFailure { e ->
+            Log.w(TAG, "Failed to play synthesized TTS file", e)
+            stopCloudMediaOnly()
+            onFailure()
+        }
+    }
+
+    @Synchronized
+    private fun speakSystemTtsOnce(
+        context: Context,
+        cleanText: String,
+        language: ReplyLanguage,
+        speechRate: Float,
+        usageAlarm: Boolean,
+        onComplete: (() -> Unit)?,
+    ) {
         val appContext = context.applicationContext
         val utteranceId = "max_alert_tts_${System.currentTimeMillis()}"
         var ttsRef: TextToSpeech? = null
@@ -264,7 +580,17 @@ object MaxAlertTtsPlayer {
     }
 
     @Synchronized
+    private fun stopCloudMediaOnly() {
+        runCatching { cloudMediaPlayer?.stop() }
+        runCatching { cloudMediaPlayer?.release() }
+        cloudMediaPlayer = null
+    }
+
+    @Synchronized
     fun stopTts() {
+        cloudTtsJob?.cancel()
+        cloudTtsJob = null
+        stopCloudMediaOnly()
         runCatching { previewTts?.stop() }
         runCatching { previewTts?.shutdown() }
         previewTts = null

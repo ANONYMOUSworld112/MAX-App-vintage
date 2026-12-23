@@ -1,8 +1,10 @@
 package com.example.data.repository
 
+import android.util.Base64
 import android.util.Log
 import com.example.core.common.MaxConstants
 import com.example.core.common.TimeFormatters
+import com.example.core.datastore.MaxPreferencesRepository
 import com.example.domain.models.ValidatedAiNoteResult
 import com.example.domain.validation.AiResponseValidator
 import com.google.firebase.Firebase
@@ -27,11 +29,12 @@ import kotlinx.coroutines.withTimeout
 import java.io.File
 
 /**
- * Secure Gemini gateway via Firebase AI Logic (no hardcoded API key, App Check attested).
- * Primary: gemini-4-hydrogen (ThinkingLevel.LOW, 25s timeout).
- * Fallback: gemini-3.5-flash-lite (ThinkingLevel.MINIMAL, 35s timeout) on transient errors only.
+ * Gemini gateway supporting both the user's custom Gemini API key (configured encrypted in Settings)
+ * and built-in Firebase AI Logic (App Check attested).
  */
-class AiGatewayRepository {
+class AiGatewayRepository(
+    private val preferencesRepository: MaxPreferencesRepository? = null,
+) {
     private val noteSchema: Schema = Schema.obj(
         properties = mapOf(
             "title" to Schema.string(description = "Concise 3 to 7 word title describing the voice note"),
@@ -152,12 +155,25 @@ class AiGatewayRepository {
         }
 
         val audioBytes = file.readBytes()
-        val promptContent = content {
-            text(
-                "Recorded at: ${TimeFormatters.formatDateTime(recordedAtMs)}. " +
-                    "Total audio duration: ${durationMs}ms. " +
-                    "Transcribe and summarize this recording into the structured JSON schema."
+        val promptText = "Recorded at: ${TimeFormatters.formatDateTime(recordedAtMs)}. " +
+            "Total audio duration: ${durationMs}ms. " +
+            "Transcribe and summarize this recording into the structured JSON schema."
+
+        val customCreds = resolveCustomCredentials()
+        if (customCreds != null) {
+            val base64Audio = Base64.encodeToString(audioBytes, Base64.NO_WRAP)
+            return@withContext executeDirectStructured(
+                apiKey = customCreds.first,
+                modelId = customCreds.second,
+                promptText = promptText,
+                durationMs = durationMs,
+                fallbackTitle = fallbackTitle,
+                inlineBase64Audio = base64Audio,
             )
+        }
+
+        val promptContent = content {
+            text(promptText)
             inlineData(audioBytes, "audio/aac")
         }
 
@@ -170,14 +186,67 @@ class AiGatewayRepository {
         fallbackTitle: String,
         recordedAtMs: Long,
     ): Result<Pair<ValidatedAiNoteResult, TokenEstimate>> = withContext(Dispatchers.IO) {
-        val promptContent = content {
-            text(
-                "Recorded at: ${TimeFormatters.formatDateTime(recordedAtMs)}. " +
-                    "Total audio duration: ${durationMs}ms. " +
-                    "Re-summarize and extract structured key points, decisions, questions, tags, and suggested actions from this transcript:\n\n$transcriptText"
+        val promptText = "Recorded at: ${TimeFormatters.formatDateTime(recordedAtMs)}. " +
+            "Total audio duration: ${durationMs}ms. " +
+            "Re-summarize and extract structured key points, decisions, questions, tags, and suggested actions from this transcript:\n\n$transcriptText"
+
+        val customCreds = resolveCustomCredentials()
+        if (customCreds != null) {
+            return@withContext executeDirectStructured(
+                apiKey = customCreds.first,
+                modelId = customCreds.second,
+                promptText = promptText,
+                durationMs = durationMs,
+                fallbackTitle = fallbackTitle,
+                inlineBase64Audio = null,
             )
         }
+
+        val promptContent = content {
+            text(promptText)
+        }
         return@withContext executeStructured(promptContent, durationMs, fallbackTitle)
+    }
+
+    private suspend fun resolveCustomCredentials(): Pair<String, String>? {
+        val prefs = preferencesRepository?.getSnapshot() ?: return null
+        if (!prefs.useCustomGeminiApiKey) return null
+        val key = prefs.decryptedCustomGeminiApiKey()
+        if (key.isBlank()) return null
+        return key to prefs.customGeminiModel
+    }
+
+    private suspend fun executeDirectStructured(
+        apiKey: String,
+        modelId: String,
+        promptText: String,
+        durationMs: Long,
+        fallbackTitle: String,
+        inlineBase64Audio: String?,
+    ): Result<Pair<ValidatedAiNoteResult, TokenEstimate>> {
+        val jsonSchemaHint = """
+            You are MAX's voice-note structuring engine. Return ONLY raw JSON with keys:
+            "title" (3-7 words), "tldr" (<=2 sentences), "keyPoints" ([{"text":"...","timestampMs":0}]),
+            "decisions" (string[]), "openQuestions" (string[]), "tags" (up to 3 lowercase strings),
+            "transcriptSegments" ([{"startMs":0,"endMs":1000,"text":"..."}]),
+            "suggestedActions" ([{"kind":"TASK|REMINDER|EVENT","title":"...","timeExpression":null,"isoDueDateTime":null,"sourceStartMs":0,"sourceEndMs":0}]).
+        """.trimIndent()
+        return DirectGeminiApiClient.generateStructuredJson(
+            rawApiKey = apiKey,
+            modelId = modelId,
+            systemInstruction = jsonSchemaHint,
+            promptText = promptText,
+            inlineBase64Audio = inlineBase64Audio,
+        ).fold(
+            onSuccess = { rawJson ->
+                AiResponseValidator.parseAndValidate(rawJson, durationMs, fallbackTitle).map { parsed ->
+                    val inputEst = (durationMs / 1_000L * 32L).toInt().coerceAtLeast(100)
+                    val outputEst = (rawJson.length / 4).coerceAtLeast(50)
+                    parsed to TokenEstimate(inputEst, outputEst)
+                }
+            },
+            onFailure = { Result.failure(it) },
+        )
     }
 
     private suspend fun executeStructured(

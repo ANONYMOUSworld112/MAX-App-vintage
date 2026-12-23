@@ -63,6 +63,7 @@ import com.example.features.assistant.AssistantViewModel
 import com.example.features.assistant.FlashcardDeckDialog
 import com.example.features.assistant.MaxHubViewModel
 import com.example.features.calendar.CalendarScreen
+import com.example.data.repository.DirectGeminiApiClient
 import com.example.data.repository.FocusRepository
 import com.example.features.capture.QuickCaptureActivity
 import com.example.features.focus.FocusScreen
@@ -113,6 +114,7 @@ fun MaxAppRoot(
     deepLinkEndMs: Long? = null,
     initialNavTarget: String? = null,
     onConsumeDeepLink: () -> Unit = {},
+    onLockAppNow: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -135,7 +137,7 @@ fun MaxAppRoot(
 
     var currentRoute by remember { mutableStateOf(ROUTE_HOME) }
     var openedNoteId by remember { mutableStateOf<String?>(null) }
-    var openedStartMs by remember { mutableStateOf(0L) }
+    var openedStartMs by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     var openedEndMs by remember { mutableStateOf<Long?>(null) }
     var preLinkedActionNoteId by remember { mutableStateOf<String?>(null) }
     var focusPreselectLinkType by remember { mutableStateOf<String?>(null) }
@@ -150,6 +152,7 @@ fun MaxAppRoot(
             intelRepo = container.intelligenceRepository,
             chatDao = container.database.chatDao(),
             memoryEngine = container.memoryEngine,
+            appCommandEngine = container.appCommandEngine,
         )
     )
     val hubViewModel: MaxHubViewModel = viewModel(
@@ -161,8 +164,9 @@ fun MaxAppRoot(
     val allStudyItems by hubViewModel.studyItems.collectAsStateWithLifecycle()
     val dueStudyItems by hubViewModel.dueStudyItems.collectAsStateWithLifecycle()
     val allClients by hubViewModel.clients.collectAsStateWithLifecycle()
+    val lastUndoDescription by container.appCommandEngine.lastUndoDescription.collectAsStateWithLifecycle()
     var flashcardDeckItems by remember { mutableStateOf<List<StudyItemEntity>?>(null) }
-    var assistantInitialMode by remember { mutableStateOf(0) }
+    var assistantInitialMode by remember { androidx.compose.runtime.mutableIntStateOf(0) }
 
     // Keep WorkManager daily briefing schedules aligned with persisted opt-in preferences
     LaunchedEffect(
@@ -555,6 +559,14 @@ fun MaxAppRoot(
                             onGenerateBriefing = { isEvening ->
                                 hubViewModel.generateBriefing(prefs.activeWorkspace, isEvening, prefs.memoryPaused, prefs.replyLanguage)
                             },
+                            dailyFocusGoalMinutes = prefs.dailyFocusGoalMinutes,
+                            onDraftAiAgenda = { isEvening ->
+                                container.appCommandEngine.draftMorningAgenda(
+                                    activeProfileId = prefs.activeProfileId,
+                                    replyLanguage = prefs.replyLanguage,
+                                    isEvening = isEvening,
+                                )
+                            },
                             onOpenAssistant = { currentRoute = ROUTE_ASSISTANT },
                             onOpenMemoryManager = { currentRoute = ROUTE_MEMORY },
                             onQuickCapture = { launchQuickCapture() },
@@ -696,6 +708,14 @@ fun MaxAppRoot(
                                         spokenText = spokenText,
                                         subtasks = subtasks,
                                     )
+                                    if (alarmGrade) {
+                                        val phrase = com.example.core.notifications.MaxAlertTtsPlayer.resolveSpokenText(
+                                            customSpokenText = spokenText,
+                                            title = title,
+                                            notes = notes,
+                                        )
+                                        com.example.core.notifications.MaxAlertTtsPlayer.precacheAlarmVoice(context, prefs, phrase)
+                                    }
                                 }
                             },
                             onToggleComplete = { item ->
@@ -859,6 +879,74 @@ fun MaxAppRoot(
                                     isBackupBusy = false
                                 }
                             },
+                            onSaveCustomApiKey = { rawKey ->
+                                container.preferencesRepository.saveCustomGeminiApiKey(rawKey, enableImmediately = true)
+                            },
+                            onClearCustomApiKey = {
+                                container.preferencesRepository.clearCustomGeminiApiKey()
+                            },
+                            onToggleUseCustomApiKey = { enabled ->
+                                scope.launch { container.preferencesRepository.setUseCustomGeminiApiKey(enabled) }
+                            },
+                            onSelectCustomModel = { modelId ->
+                                scope.launch { container.preferencesRepository.setCustomGeminiModel(modelId) }
+                            },
+                            onTestCustomApiKey = { draftKey, modelId ->
+                                val effectiveKey = draftKey.trim().ifBlank {
+                                    container.preferencesRepository.getSnapshot().decryptedCustomGeminiApiKey()
+                                }
+                                DirectGeminiApiClient.testConnection(
+                                    rawApiKey = effectiveKey,
+                                    preferredModel = modelId,
+                                )
+                            },
+                            onRunAiCommand = { history, prompt, draftKey ->
+                                val snap = container.preferencesRepository.getSnapshot()
+                                val overrideKey = draftKey.trim().takeIf { it.isNotBlank() }
+                                container.appCommandEngine.runCommandTurn(
+                                    history = history,
+                                    userMessage = prompt,
+                                    activeProfileId = snap.activeProfileId,
+                                    replyLanguage = snap.replyLanguage,
+                                    overrideCustomKey = overrideKey,
+                                )
+                            },
+                            lastUndoDescription = lastUndoDescription,
+                            onUndoLastAiCommand = {
+                                container.appCommandEngine.undoLastTurn()
+                            },
+                            onConfirmPendingAiCommands = { pending ->
+                                val snap = container.preferencesRepository.getSnapshot()
+                                container.appCommandEngine.confirmPendingCommands(pending, snap.activeProfileId)
+                            },
+                            onDefaultSnoozeMinutesChange = { mins ->
+                                scope.launch { container.preferencesRepository.setDefaultSnoozeMinutes(mins) }
+                            },
+                            onSelectVoiceProvider = { provider ->
+                                scope.launch { container.preferencesRepository.setVoiceProvider(provider) }
+                            },
+                            onSelectGeminiVoice = { voice ->
+                                scope.launch { container.preferencesRepository.setGeminiTtsVoice(voice) }
+                            },
+                            onSaveElevenLabsKey = { rawKey ->
+                                container.preferencesRepository.saveElevenLabsApiKey(rawKey)
+                            },
+                            onClearElevenLabsKey = {
+                                container.preferencesRepository.clearElevenLabsApiKey()
+                            },
+                            onSaveElevenLabsVoiceId = { voiceId ->
+                                scope.launch { container.preferencesRepository.setElevenLabsVoiceId(voiceId) }
+                            },
+                            onSaveOpenAiKey = { rawKey ->
+                                container.preferencesRepository.saveOpenAiApiKey(rawKey)
+                            },
+                            onClearOpenAiKey = {
+                                container.preferencesRepository.clearOpenAiApiKey()
+                            },
+                            onSelectOpenAiVoice = { voice ->
+                                scope.launch { container.preferencesRepository.setOpenAiTtsVoice(voice) }
+                            },
+                            onLockAppNow = onLockAppNow,
                             onBack = { currentRoute = ROUTE_HOME },
                         )
 

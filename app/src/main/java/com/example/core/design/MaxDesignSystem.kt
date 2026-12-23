@@ -18,10 +18,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.AlertDialog
@@ -543,7 +543,7 @@ fun MaxThemePreview(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         PreviewNavChip(Icons.Rounded.Home, "Home", active = true)
-                        PreviewNavChip(Icons.Rounded.LibraryBooks, "Vault", active = false)
+                        PreviewNavChip(Icons.AutoMirrored.Rounded.LibraryBooks, "Vault", active = false)
                         PreviewNavChip(Icons.Rounded.AutoAwesome, "AI", active = false)
                         PreviewNavChip(Icons.Rounded.TaskAlt, "Actions", active = false)
                     }

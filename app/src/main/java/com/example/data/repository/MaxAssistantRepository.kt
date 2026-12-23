@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import android.util.Log
+import com.example.core.datastore.MaxPreferencesRepository
 import com.example.core.datastore.ReplyLanguage
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
@@ -119,6 +120,8 @@ data class AssistantChatTurn(
     val citations: List<GroundingCitation> = emptyList(),
     val searchQueries: List<String> = emptyList(),
     val modelLabel: String = "",
+    val executedCommands: List<ExecutedCommandResult> = emptyList(),
+    val pendingConfirmations: List<PendingCommandConfirmation> = emptyList(),
 )
 
 data class StreamChunkUpdate(
@@ -146,7 +149,9 @@ sealed interface ResearchEvent {
  * real-time Voice Live API (gemini-4-live), and multi-step cited Web Research
  * exclusively through Firebase AI Logic (App Check attested, no API key required).
  */
-class MaxAssistantRepository {
+class MaxAssistantRepository(
+    private val preferencesRepository: MaxPreferencesRepository? = null,
+) {
     private val modelCache = ConcurrentHashMap<String, GenerativeModel>()
 
     private fun getOrCreateModel(
@@ -231,6 +236,34 @@ class MaxAssistantRepository {
             "$contextPrefix\n\nUser question:\n$userMessage"
         } else {
             userMessage
+        }
+
+        // If the user enabled a custom Gemini API key in Settings, route directly through HTTPS header auth.
+        val prefs = preferencesRepository?.getSnapshot()
+        val customKey = if (prefs?.useCustomGeminiApiKey == true) prefs.decryptedCustomGeminiApiKey() else ""
+        if (customKey.isNotBlank() && !useGoogleSearch) {
+            val modelId = prefs?.customGeminiModel ?: DirectGeminiApiClient.DEFAULT_MODEL
+            val directRes = DirectGeminiApiClient.generatePlainText(
+                rawApiKey = customKey,
+                modelId = modelId,
+                systemInstruction = systemText,
+                history = history,
+                userMessage = outgoingMessage,
+            )
+            directRes.fold(
+                onSuccess = { reply ->
+                    emit(
+                        StreamChunkUpdate(
+                            accumulatedText = reply,
+                            citations = emptyList(),
+                            searchQueries = emptyList(),
+                            usedModelLabel = "$modelId (API Key)",
+                        )
+                    )
+                },
+                onFailure = { throw it },
+            )
+            return@flow
         }
 
         val historyContents: List<Content> = history.map { turn ->
@@ -550,6 +583,14 @@ class MaxAssistantRepository {
         replyLanguage: ReplyLanguage = ReplyLanguage.ENGLISH,
     ): VoiceSessionSummary {
         val clean = transcriptText.trim().take(12_000)
+        val prefs = preferencesRepository?.getSnapshot()
+        val customKey = if (prefs?.useCustomGeminiApiKey == true) prefs.decryptedCustomGeminiApiKey() else ""
+        if (customKey.isNotBlank()) {
+            val modelId = prefs?.customGeminiModel ?: DirectGeminiApiClient.DEFAULT_MODEL
+            DirectGeminiApiClient.summarizeVoiceTranscript(customKey, modelId, clean, replyLanguage)
+                .getOrNull()?.let { return it }
+        }
+
         val schema = Schema.obj(
             mapOf(
                 "title" to Schema.string("Short crisp title under 60 characters"),

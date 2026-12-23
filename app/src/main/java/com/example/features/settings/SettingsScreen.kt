@@ -79,6 +79,7 @@ import com.example.core.datastore.MaxUserPreferences
 import com.example.core.datastore.NotificationAlertMode
 import com.example.core.datastore.ReplyLanguage
 import com.example.core.datastore.ThemeMode
+import com.example.core.datastore.VoiceProvider
 import com.example.core.design.MaxCard
 import com.example.core.notifications.MaxAlertTtsPlayer
 import com.example.domain.models.AlarmHealthStatus
@@ -92,6 +93,13 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Storage
 import com.example.core.design.MaxPrimaryButton
 import com.example.core.design.MaxSecondaryButton
+import com.example.data.repository.AppCommandChatOutcome
+import com.example.data.repository.AssistantChatTurn
+import com.example.data.repository.DirectApiTestResult
+import com.example.data.repository.ExecutedCommandResult
+import com.example.data.repository.PendingCommandConfirmation
+import com.example.features.alarm.AlarmActivity
+import com.example.core.common.MaxConstants
 import com.example.ui.theme.MaxColorPalette
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -126,6 +134,27 @@ fun SettingsScreen(
     isBackupBusy: Boolean = false,
     onExportBackup: (Uri) -> Unit = {},
     onImportBackup: (Uri) -> Unit = {},
+    onSaveCustomApiKey: suspend (String) -> Unit = {},
+    onClearCustomApiKey: suspend () -> Unit = {},
+    onToggleUseCustomApiKey: (Boolean) -> Unit = {},
+    onSelectCustomModel: (String) -> Unit = {},
+    onTestCustomApiKey: suspend (String, String) -> DirectApiTestResult = { _, m -> DirectApiTestResult(false, m, "Unavailable") },
+    onRunAiCommand: suspend (List<AssistantChatTurn>, String, String) -> Result<AppCommandChatOutcome> = { _, _, _ ->
+        Result.failure(IllegalStateException("AI command engine unavailable"))
+    },
+    lastUndoDescription: String? = null,
+    onUndoLastAiCommand: suspend () -> Result<String> = { Result.failure(IllegalStateException("Nothing to undo.")) },
+    onConfirmPendingAiCommands: suspend (List<PendingCommandConfirmation>) -> List<ExecutedCommandResult> = { emptyList() },
+    onDefaultSnoozeMinutesChange: (Int) -> Unit = {},
+    onSelectVoiceProvider: (VoiceProvider) -> Unit = {},
+    onSelectGeminiVoice: (String) -> Unit = {},
+    onSaveElevenLabsKey: suspend (String) -> Unit = {},
+    onClearElevenLabsKey: suspend () -> Unit = {},
+    onSaveElevenLabsVoiceId: (String) -> Unit = {},
+    onSaveOpenAiKey: suspend (String) -> Unit = {},
+    onClearOpenAiKey: suspend () -> Unit = {},
+    onSelectOpenAiVoice: (String) -> Unit = {},
+    onLockAppNow: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -655,9 +684,17 @@ fun SettingsScreen(
                             Column {
                                 Text("Gemini AI processing", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "Firebase AI Logic · App Check attested",
+                                    text = if (prefs.useCustomGeminiApiKey && prefs.hasCustomGeminiApiKey) {
+                                        "Custom Gemini API Key (${prefs.customGeminiModel})"
+                                    } else {
+                                        "Firebase AI Logic · App Check attested"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (prefs.useCustomGeminiApiKey && prefs.hasCustomGeminiApiKey) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                 )
                             }
                         }
@@ -688,6 +725,33 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+            item(key = "ai_api_key_console") {
+                ApiKeyAiConsoleSection(
+                    prefs = prefs,
+                    onSaveApiKey = onSaveCustomApiKey,
+                    onClearApiKey = onClearCustomApiKey,
+                    onToggleUseCustomKey = onToggleUseCustomApiKey,
+                    onSelectCustomModel = onSelectCustomModel,
+                    onTestConnection = onTestCustomApiKey,
+                    onSendCommand = onRunAiCommand,
+                    lastUndoDescription = lastUndoDescription,
+                    onUndoLastCommand = onUndoLastAiCommand,
+                    onConfirmPendingCommands = onConfirmPendingAiCommands,
+                )
+            }
+            item(key = "ai_voice_provider") {
+                VoiceApiSection(
+                    prefs = prefs,
+                    onSelectVoiceProvider = onSelectVoiceProvider,
+                    onSelectGeminiVoice = onSelectGeminiVoice,
+                    onSaveElevenLabsKey = onSaveElevenLabsKey,
+                    onClearElevenLabsKey = onClearElevenLabsKey,
+                    onSaveElevenLabsVoiceId = onSaveElevenLabsVoiceId,
+                    onSaveOpenAiKey = onSaveOpenAiKey,
+                    onClearOpenAiKey = onClearOpenAiKey,
+                    onSelectOpenAiVoice = onSelectOpenAiVoice,
+                )
             }
 
             // 6. Memory Management
@@ -819,6 +883,36 @@ fun SettingsScreen(
                     testAlarmMessage?.let {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(it, style = MaxMonoLabel, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = {
+                            val previewIntent = Intent(context, AlarmActivity::class.java).apply {
+                                putExtra(MaxConstants.EXTRA_ACTION_ID, AlarmActivity.PREVIEW_ALARM_ACTION_ID)
+                            }
+                            runCatching { context.startActivity(previewIntent) }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_preview_alarm_screen_button"),
+                    ) {
+                        Text("Preview Alarm Screen")
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text("Default snooze duration", style = MaxMonoLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(5, 10, 15, 30).forEach { mins ->
+                            FilterChip(
+                                selected = prefs.defaultSnoozeMinutes == mins,
+                                onClick = { onDefaultSnoozeMinutesChange(mins) },
+                                label = { Text("${mins}m") },
+                                modifier = Modifier.testTag("settings_snooze_duration_$mins"),
+                            )
+                        }
                     }
                 }
             }
@@ -984,6 +1078,17 @@ fun SettingsScreen(
                             onCheckedChange = onBiometricAppLockChange,
                             modifier = Modifier.testTag("settings_biometric_lock_switch"),
                         )
+                    }
+                    if (prefs.biometricAppLockEnabled) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = onLockAppNow,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_lock_now_button"),
+                        ) {
+                            Text("Lock & re-verify now")
+                        }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(

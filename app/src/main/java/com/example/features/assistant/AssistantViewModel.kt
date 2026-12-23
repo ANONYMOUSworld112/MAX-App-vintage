@@ -17,10 +17,13 @@ import com.example.domain.personality.PersonalityRegistry
 import com.example.data.repository.AssistantChatTurn
 import com.example.data.repository.AssistantModel
 import com.example.data.repository.AssistantRole
+import com.example.data.repository.ExecutedCommandResult
 import com.example.data.repository.GroundingCitation
+import com.example.data.repository.MaxAppCommandEngine
 import com.example.data.repository.MaxAssistantRepository
 import com.example.data.repository.MaxIntelligenceRepository
 import com.example.data.repository.NoteRepository
+import com.example.data.repository.PendingCommandConfirmation
 import com.example.data.repository.ResearchEvent
 import com.google.firebase.ai.type.LiveSession
 import com.google.firebase.ai.type.PublicPreviewAPI
@@ -48,6 +51,7 @@ data class ChatUiState(
     val selectedRole: AssistantRole = AssistantRole.COACH,
     val webSearchEnabled: Boolean = false,
     val includeMemories: Boolean = false,
+    val appControlEnabled: Boolean = true,
     val attachedNoteId: String? = null,
     val attachedNoteTitle: String? = null,
     val isStreaming: Boolean = false,
@@ -100,6 +104,7 @@ class AssistantViewModel(
     private val intelRepo: MaxIntelligenceRepository,
     private val chatDao: ChatDao,
     private val memoryEngine: MaxMemoryEngine? = null,
+    private val appCommandEngine: MaxAppCommandEngine? = null,
 ) : ViewModel() {
 
     private val _activeProfileId = MutableStateFlow(PersonalityRegistry.PROFILE_PERSONAL)
@@ -129,6 +134,9 @@ class AssistantViewModel(
 
     private val _researchState = MutableStateFlow(ResearchUiState())
     val researchState: StateFlow<ResearchUiState> = _researchState.asStateFlow()
+
+    val lastUndoDescription: StateFlow<String?> =
+        appCommandEngine?.lastUndoDescription ?: MutableStateFlow<String?>(null).asStateFlow()
 
     private var chatJob: Job? = null
     private var researchJob: Job? = null
@@ -179,12 +187,59 @@ class AssistantViewModel(
         _chatState.update { it.copy(includeMemories = enabled, error = null) }
     }
 
+    fun toggleAppControl(enabled: Boolean) {
+        _chatState.update { it.copy(appControlEnabled = enabled, error = null) }
+    }
+
     fun attachNote(noteId: String?, noteTitle: String?) {
         _chatState.update { it.copy(attachedNoteId = noteId, attachedNoteTitle = noteTitle, error = null) }
     }
 
     fun clearChatNotice() {
         _chatState.update { it.copy(statusNotice = null) }
+    }
+
+    fun undoLastCommand() {
+        val engine = appCommandEngine ?: return
+        viewModelScope.launch {
+            engine.undoLastTurn()
+                .onSuccess { msg -> _chatState.update { it.copy(statusNotice = msg, error = null) } }
+                .onFailure { err -> _chatState.update { it.copy(statusNotice = err.message ?: "Nothing to undo.") } }
+        }
+    }
+
+    fun confirmPendingCommand(turnIndex: Int, item: PendingCommandConfirmation) {
+        val engine = appCommandEngine ?: return
+        viewModelScope.launch {
+            val results = engine.confirmPendingCommands(listOf(item), _activeProfileId.value)
+            _chatState.update { state ->
+                val updated = state.messages.toMutableList()
+                if (turnIndex in updated.indices) {
+                    val turn = updated[turnIndex]
+                    updated[turnIndex] = turn.copy(
+                        executedCommands = turn.executedCommands + results,
+                        pendingConfirmations = turn.pendingConfirmations.filterNot { it.id == item.id },
+                    )
+                }
+                state.copy(
+                    messages = updated,
+                    statusNotice = results.firstOrNull()?.summary,
+                )
+            }
+        }
+    }
+
+    fun dismissPendingCommand(turnIndex: Int, item: PendingCommandConfirmation) {
+        _chatState.update { state ->
+            val updated = state.messages.toMutableList()
+            if (turnIndex in updated.indices) {
+                val turn = updated[turnIndex]
+                updated[turnIndex] = turn.copy(
+                    pendingConfirmations = turn.pendingConfirmations.filterNot { it.id == item.id },
+                )
+            }
+            state.copy(messages = updated, statusNotice = "Cancelled: ${item.label}")
+        }
     }
 
     fun clearChat() {
@@ -371,28 +426,46 @@ class AssistantViewModel(
                 var finalCitations: List<GroundingCitation> = emptyList()
                 var finalQueries: List<String> = emptyList()
                 var usedLabel = snapshot.selectedModel.label
+                var finalExecutedCommands: List<ExecutedCommandResult> = emptyList()
+                var finalPendingConfirmations: List<PendingCommandConfirmation> = emptyList()
 
-                assistantRepo.streamChatTurn(
-                    history = priorHistory,
-                    userMessage = prompt,
-                    selectedModel = snapshot.selectedModel,
-                    role = snapshot.selectedRole,
-                    useGoogleSearch = snapshot.webSearchEnabled,
-                    replyLanguage = replyLanguage,
-                    contextPrefix = contextPrefix,
-                    personalitySystemInstruction = profileEntity?.systemInstruction.orEmpty(),
-                ).collect { update ->
-                    finalModelText = update.accumulatedText
-                    finalCitations = update.citations
-                    finalQueries = update.searchQueries
-                    usedLabel = update.usedModelLabel
+                if (snapshot.appControlEnabled && !snapshot.webSearchEnabled && appCommandEngine != null) {
                     _chatState.update {
-                        it.copy(
-                            streamingText = update.accumulatedText,
-                            streamingCitations = update.citations,
-                            streamingQueries = update.searchQueries,
-                            streamingModelLabel = update.usedModelLabel,
-                        )
+                        it.copy(streamingModelLabel = "App Control")
+                    }
+                    val cmdOutcome = appCommandEngine.runCommandTurn(
+                        history = priorHistory,
+                        userMessage = prompt,
+                        activeProfileId = activeProfile,
+                        replyLanguage = replyLanguage,
+                    ).getOrThrow()
+                    finalModelText = cmdOutcome.reply
+                    usedLabel = cmdOutcome.modelLabel
+                    finalExecutedCommands = cmdOutcome.executedCommands
+                    finalPendingConfirmations = cmdOutcome.pendingConfirmations
+                } else {
+                    assistantRepo.streamChatTurn(
+                        history = priorHistory,
+                        userMessage = prompt,
+                        selectedModel = snapshot.selectedModel,
+                        role = snapshot.selectedRole,
+                        useGoogleSearch = snapshot.webSearchEnabled,
+                        replyLanguage = replyLanguage,
+                        contextPrefix = contextPrefix,
+                        personalitySystemInstruction = profileEntity?.systemInstruction.orEmpty(),
+                    ).collect { update ->
+                        finalModelText = update.accumulatedText
+                        finalCitations = update.citations
+                        finalQueries = update.searchQueries
+                        usedLabel = update.usedModelLabel
+                        _chatState.update {
+                            it.copy(
+                                streamingText = update.accumulatedText,
+                                streamingCitations = update.citations,
+                                streamingQueries = update.searchQueries,
+                                streamingModelLabel = update.usedModelLabel,
+                            )
+                        }
                     }
                 }
 
@@ -419,6 +492,8 @@ class AssistantViewModel(
                             citations = finalCitations,
                             searchQueries = finalQueries,
                             modelLabel = usedLabel,
+                            executedCommands = finalExecutedCommands,
+                            pendingConfirmations = finalPendingConfirmations,
                         ),
                         isStreaming = false,
                         streamingText = "",
@@ -820,10 +895,18 @@ class AssistantViewModel(
             intelRepo: MaxIntelligenceRepository,
             chatDao: ChatDao,
             memoryEngine: MaxMemoryEngine? = null,
+            appCommandEngine: MaxAppCommandEngine? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return AssistantViewModel(assistantRepo, noteRepo, intelRepo, chatDao, memoryEngine) as T
+                return AssistantViewModel(
+                    assistantRepo = assistantRepo,
+                    noteRepo = noteRepo,
+                    intelRepo = intelRepo,
+                    chatDao = chatDao,
+                    memoryEngine = memoryEngine,
+                    appCommandEngine = appCommandEngine,
+                ) as T
             }
         }
     }

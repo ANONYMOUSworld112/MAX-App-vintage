@@ -79,12 +79,12 @@ fun CalendarScreen(
     modifier: Modifier = Modifier,
 ) {
     val todayDay = remember { TimeFormatters.epochDay(System.currentTimeMillis()) }
-    var selectedDay by remember { mutableStateOf(todayDay) }
-    var monthOffset by remember { mutableStateOf(0) }
-    var filterIndex by remember { mutableStateOf(0) } // 0=All, 1=Tasks, 2=Study, 3=Clients, 4=Focus
+    var selectedDay by remember { androidx.compose.runtime.mutableLongStateOf(todayDay) }
+    var monthOffset by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var filterIndex by remember { androidx.compose.runtime.mutableIntStateOf(0) } // 0=All, 1=Tasks, 2=Study, 3=Clients, 4=Focus
     var showQuickAddDialog by remember { mutableStateOf(false) }
     var quickAddTitle by remember { mutableStateOf("") }
-    var quickAddHour by remember { mutableStateOf(9) }
+    var quickAddHour by remember { androidx.compose.runtime.mutableIntStateOf(9) }
     var quickAddAlarm by remember { mutableStateOf(false) }
 
     val monthCalendar = remember(monthOffset) {

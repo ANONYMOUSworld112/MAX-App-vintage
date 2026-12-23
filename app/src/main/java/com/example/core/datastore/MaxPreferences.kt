@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.common.MaxConstants
 import com.example.core.common.TimeFormatters
+import com.example.core.security.MemoryCryptoHelper
 import com.example.ui.theme.MaxColorPalette
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -41,6 +42,13 @@ enum class NotificationAlertMode(val label: String) {
     SOUND("Sound"),
     SPEAK("Read aloud"),
     SOUND_AND_SPEAK("Sound + voice"),
+}
+
+enum class VoiceProvider(val label: String) {
+    SYSTEM_TTS("On-device TTS"),
+    GEMINI_TTS("Gemini Voice"),
+    ELEVENLABS("ElevenLabs"),
+    OPENAI_TTS("OpenAI TTS"),
 }
 
 data class MaxUserPreferences(
@@ -80,7 +88,41 @@ data class MaxUserPreferences(
     val pomodoroShortBreakMinutes: Int = 5,
     val pomodoroLongBreakMinutes: Int = 15,
     val biometricAppLockEnabled: Boolean = false,
-)
+    val useCustomGeminiApiKey: Boolean = false,
+    val encryptedCustomGeminiApiKey: String = "",
+    val customGeminiModel: String = "gemini-2.5-flash",
+    val voiceProvider: VoiceProvider = VoiceProvider.SYSTEM_TTS,
+    val geminiTtsVoice: String = "Kore",
+    val encryptedElevenLabsApiKey: String = "",
+    val elevenLabsVoiceId: String = "21m00Tcm4TlvDq8ikWAM",
+    val encryptedOpenAiApiKey: String = "",
+    val openAiTtsVoice: String = "alloy",
+    val defaultSnoozeMinutes: Int = MaxConstants.DEFAULT_SNOOZE_MINUTES,
+) {
+    val hasCustomGeminiApiKey: Boolean get() = encryptedCustomGeminiApiKey.isNotBlank()
+    val hasElevenLabsApiKey: Boolean get() = encryptedElevenLabsApiKey.isNotBlank()
+    val hasOpenAiApiKey: Boolean get() = encryptedOpenAiApiKey.isNotBlank()
+
+    fun decryptedCustomGeminiApiKey(): String = decryptKey(encryptedCustomGeminiApiKey)
+    fun maskedCustomGeminiApiKey(): String = maskKey(decryptedCustomGeminiApiKey())
+
+    fun decryptedElevenLabsApiKey(): String = decryptKey(encryptedElevenLabsApiKey)
+    fun maskedElevenLabsApiKey(): String = maskKey(decryptedElevenLabsApiKey())
+
+    fun decryptedOpenAiApiKey(): String = decryptKey(encryptedOpenAiApiKey)
+    fun maskedOpenAiApiKey(): String = maskKey(decryptedOpenAiApiKey())
+
+    private fun decryptKey(encrypted: String): String {
+        if (encrypted.isBlank()) return ""
+        val decoded = MemoryCryptoHelper.decrypt(encrypted)
+        return if (decoded.startsWith("[")) "" else decoded.trim()
+    }
+
+    private fun maskKey(raw: String): String {
+        if (raw.isBlank()) return ""
+        return if (raw.length <= 10) "••••••" else "${raw.take(6)}••••${raw.takeLast(4)}"
+    }
+}
 
 class MaxPreferencesRepository(private val context: Context) {
     private object Keys {
@@ -119,6 +161,16 @@ class MaxPreferencesRepository(private val context: Context) {
         val POMODORO_SHORT_BREAK = intPreferencesKey("pomodoro_short_break_minutes")
         val POMODORO_LONG_BREAK = intPreferencesKey("pomodoro_long_break_minutes")
         val BIOMETRIC_APP_LOCK = booleanPreferencesKey("biometric_app_lock_enabled")
+        val USE_CUSTOM_GEMINI_KEY = booleanPreferencesKey("use_custom_gemini_api_key")
+        val ENCRYPTED_CUSTOM_GEMINI_KEY = stringPreferencesKey("encrypted_custom_gemini_api_key")
+        val CUSTOM_GEMINI_MODEL = stringPreferencesKey("custom_gemini_model")
+        val VOICE_PROVIDER = stringPreferencesKey("voice_provider")
+        val GEMINI_TTS_VOICE = stringPreferencesKey("gemini_tts_voice")
+        val ENCRYPTED_ELEVENLABS_KEY = stringPreferencesKey("encrypted_elevenlabs_api_key")
+        val ELEVENLABS_VOICE_ID = stringPreferencesKey("elevenlabs_voice_id")
+        val ENCRYPTED_OPENAI_KEY = stringPreferencesKey("encrypted_openai_api_key")
+        val OPENAI_TTS_VOICE = stringPreferencesKey("openai_tts_voice")
+        val DEFAULT_SNOOZE_MINUTES = intPreferencesKey("default_snooze_minutes")
     }
 
     val preferencesFlow: Flow<MaxUserPreferences> = context.maxDataStore.data.map { prefs ->
@@ -183,6 +235,18 @@ class MaxPreferencesRepository(private val context: Context) {
             pomodoroShortBreakMinutes = (prefs[Keys.POMODORO_SHORT_BREAK] ?: 5).coerceIn(1, 30),
             pomodoroLongBreakMinutes = (prefs[Keys.POMODORO_LONG_BREAK] ?: 15).coerceIn(5, 60),
             biometricAppLockEnabled = prefs[Keys.BIOMETRIC_APP_LOCK] ?: false,
+            useCustomGeminiApiKey = prefs[Keys.USE_CUSTOM_GEMINI_KEY] ?: false,
+            encryptedCustomGeminiApiKey = prefs[Keys.ENCRYPTED_CUSTOM_GEMINI_KEY].orEmpty(),
+            customGeminiModel = prefs[Keys.CUSTOM_GEMINI_MODEL]?.takeIf { it.isNotBlank() } ?: "gemini-2.5-flash",
+            voiceProvider = runCatching {
+                VoiceProvider.valueOf(prefs[Keys.VOICE_PROVIDER] ?: VoiceProvider.SYSTEM_TTS.name)
+            }.getOrDefault(VoiceProvider.SYSTEM_TTS),
+            geminiTtsVoice = prefs[Keys.GEMINI_TTS_VOICE]?.takeIf { it.isNotBlank() } ?: "Kore",
+            encryptedElevenLabsApiKey = prefs[Keys.ENCRYPTED_ELEVENLABS_KEY].orEmpty(),
+            elevenLabsVoiceId = prefs[Keys.ELEVENLABS_VOICE_ID]?.takeIf { it.isNotBlank() } ?: "21m00Tcm4TlvDq8ikWAM",
+            encryptedOpenAiApiKey = prefs[Keys.ENCRYPTED_OPENAI_KEY].orEmpty(),
+            openAiTtsVoice = prefs[Keys.OPENAI_TTS_VOICE]?.takeIf { it.isNotBlank() } ?: "alloy",
+            defaultSnoozeMinutes = (prefs[Keys.DEFAULT_SNOOZE_MINUTES] ?: MaxConstants.DEFAULT_SNOOZE_MINUTES).coerceIn(1, 60),
         )
     }
 
@@ -305,6 +369,83 @@ class MaxPreferencesRepository(private val context: Context) {
 
     suspend fun setBiometricAppLockEnabled(enabled: Boolean) {
         context.maxDataStore.edit { it[Keys.BIOMETRIC_APP_LOCK] = enabled }
+    }
+
+    suspend fun saveCustomGeminiApiKey(rawApiKey: String, enableImmediately: Boolean = true) {
+        val clean = rawApiKey.trim()
+        context.maxDataStore.edit { prefs ->
+            if (clean.isEmpty()) {
+                prefs.remove(Keys.ENCRYPTED_CUSTOM_GEMINI_KEY)
+                prefs[Keys.USE_CUSTOM_GEMINI_KEY] = false
+            } else {
+                prefs[Keys.ENCRYPTED_CUSTOM_GEMINI_KEY] = MemoryCryptoHelper.encrypt(clean)
+                if (enableImmediately) prefs[Keys.USE_CUSTOM_GEMINI_KEY] = true
+            }
+        }
+    }
+
+    suspend fun clearCustomGeminiApiKey() {
+        context.maxDataStore.edit { prefs ->
+            prefs.remove(Keys.ENCRYPTED_CUSTOM_GEMINI_KEY)
+            prefs[Keys.USE_CUSTOM_GEMINI_KEY] = false
+        }
+    }
+
+    suspend fun setUseCustomGeminiApiKey(enabled: Boolean) {
+        context.maxDataStore.edit { it[Keys.USE_CUSTOM_GEMINI_KEY] = enabled }
+    }
+
+    suspend fun setCustomGeminiModel(modelId: String) {
+        val clean = modelId.trim().removePrefix("models/").ifBlank { "gemini-2.5-flash" }
+        context.maxDataStore.edit { it[Keys.CUSTOM_GEMINI_MODEL] = clean }
+    }
+
+    suspend fun setVoiceProvider(provider: VoiceProvider) {
+        context.maxDataStore.edit { it[Keys.VOICE_PROVIDER] = provider.name }
+    }
+
+    suspend fun setGeminiTtsVoice(voiceName: String) {
+        val clean = voiceName.trim().ifBlank { "Kore" }
+        context.maxDataStore.edit { it[Keys.GEMINI_TTS_VOICE] = clean }
+    }
+
+    suspend fun saveElevenLabsApiKey(rawApiKey: String) {
+        val clean = rawApiKey.trim()
+        context.maxDataStore.edit { prefs ->
+            if (clean.isEmpty()) prefs.remove(Keys.ENCRYPTED_ELEVENLABS_KEY)
+            else prefs[Keys.ENCRYPTED_ELEVENLABS_KEY] = MemoryCryptoHelper.encrypt(clean)
+        }
+    }
+
+    suspend fun clearElevenLabsApiKey() {
+        context.maxDataStore.edit { it.remove(Keys.ENCRYPTED_ELEVENLABS_KEY) }
+    }
+
+    suspend fun setElevenLabsVoiceId(voiceId: String) {
+        val clean = voiceId.trim().ifBlank { "21m00Tcm4TlvDq8ikWAM" }
+        context.maxDataStore.edit { it[Keys.ELEVENLABS_VOICE_ID] = clean }
+    }
+
+    suspend fun saveOpenAiApiKey(rawApiKey: String) {
+        val clean = rawApiKey.trim()
+        context.maxDataStore.edit { prefs ->
+            if (clean.isEmpty()) prefs.remove(Keys.ENCRYPTED_OPENAI_KEY)
+            else prefs[Keys.ENCRYPTED_OPENAI_KEY] = MemoryCryptoHelper.encrypt(clean)
+        }
+    }
+
+    suspend fun clearOpenAiApiKey() {
+        context.maxDataStore.edit { it.remove(Keys.ENCRYPTED_OPENAI_KEY) }
+    }
+
+    suspend fun setOpenAiTtsVoice(voice: String) {
+        val clean = voice.trim().ifBlank { "alloy" }
+        context.maxDataStore.edit { it[Keys.OPENAI_TTS_VOICE] = clean }
+    }
+
+    suspend fun setDefaultSnoozeMinutes(minutes: Int) {
+        val clamped = minutes.coerceIn(1, 60)
+        context.maxDataStore.edit { it[Keys.DEFAULT_SNOOZE_MINUTES] = clamped }
     }
 
     suspend fun recordAiQuotaConsumption(inputTokensEst: Int, outputTokensEst: Int): Boolean {
