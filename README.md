@@ -1,6 +1,6 @@
 > ## Download MAX for Android
 >
-> `[ ARTIFACT // ANDROID APK ]` · **Release `MAX V1.3` (`tag: apk`) on GitHub**
+> `[ ANDROID APK ]` · **Release `MAX V1.3` (`tag: apk`) on GitHub**
 >
 > [![Download MAX APK](https://img.shields.io/badge/DOWNLOAD_APK-app--release.apk-E55A2B?style=for-the-badge&logo=android&logoColor=F2EFEA&labelColor=111110)](https://github.com/ANONYMOUSworld112/MAX-App-vintage/releases/download/apk/app-release.apk)
 > [![GitHub Release](https://img.shields.io/badge/RELEASE-MAX_V1.3_%28tag%3A_apk%29-111110?style=for-the-badge&logo=github&logoColor=F2EFEA)](https://github.com/ANONYMOUSworld112/MAX-App-vintage/releases/tag/apk)
@@ -17,21 +17,19 @@
 > └───────────────────────────────────────────────────────────────────────────────
 > ```
 >
-> **Direct APK:** [`app-release.apk`](https://github.com/ANONYMOUSworld112/MAX-App-vintage/releases/download/apk/app-release.apk) · **Release Tag:** [GitHub Releases](https://github.com/ANONYMOUSworld112/MAX-App-vintage/releases) · **Commit:** [`10447cd`](https://github.com/ANONYMOUSworld112/MAX-App-vintage/commit/10447cd2d119d9a4cf3d11241d3fc07589be7cb7)
-
-> [!NOTE]
+> **Direct APK:** [`app-release.apk`](https://github.com/ANONYMOUSworld112/MAX-App-vintage/releases/download/apk/app-release.apk) · **Release Tag:** [GitHub Releases](https://github.com/ANONYMOUSworld112/MAX-App-vintage/releases) ·
 > Local-first subsystems—voice capture, Idea Vault playback and FTS4 search, Action Engine, exact alarms, local Calendar, Focus/Pomodoro timer, Biometric/PIN App Lock, isolated memory management, and JSON backup/restore—operate **offline out of the box**. Cloud Gemini AI capabilities require a build compiled with a provisioned Firebase `google-services.json` configuration (not tracked in this repository and absent from the published `app-release.apk` resource bundle). See [Firebase and AI Configuration](#firebase-and-ai-configuration).
 
 ---
 
 ```text
-███╗   ███╗ █████╗ ██╗  ██╗
-████╗ ████║██╔══██╗╚██╗██╔╝
-██╔████╔██║███████║ ╚███╔╝
-██║╚██╔╝██║██╔══██║ ██╔██╗
-██║ ╚═╝ ██║██║  ██║██╔╝ ██╗
-╚═╝     ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝
-        [ a CYBERBLACK product ]
+ ██████╗██╗   ██╗██████╗ ███████╗██████╗ ██████╗ ██╗      █████╗  ██████╗██╗  ██╗
+██╔════╝╚██╗ ██╔╝██╔══██╗██╔════╝██╔══██╗██╔══██╗██║     ██╔══██╗██╔════╝██║ ██╔╝
+██║      ╚████╔╝ ██████╔╝█████╗  ██████╔╝██████╔╝██║     ███████║██║     █████╔╝ 
+██║       ╚██╔╝  ██╔══██╗██╔══╝  ██╔══██╗██╔══██╗██║     ██╔══██║██║     ██╔═██╗ 
+╚██████╗   ██║   ██████╔╝███████╗██║  ██║██████╔╝███████╗██║  ██║╚██████╗██║  ██╗
+ ╚═════╝   ╚═╝   ╚═════╝ ╚══════╝╚═╝  ╚═╝╚═════╝ ╚══════╝╚═╝  ╚═╝ ╚═════╝╚═╝  ╚═╝
+                                       CYBERBLACK-MAX-phone v1.3 
 ```
 
 # MAX
@@ -49,7 +47,7 @@ MAX is a native, local-first Android productivity system developed under **CYBER
 [![Latest Release](https://img.shields.io/badge/RELEASE-MAX_V1.3-E55A2B?style=flat-square&labelColor=1C1C19)](https://github.com/ANONYMOUSworld112/MAX-App-vintage/releases/tag/apk)
 
 <details>
-<summary><code>[ INDEX // QUICK NAVIGATION ]</code></summary>
+<summary><code>[ QUICK NAVIGATION ]</code></summary>
 
 | ID | Section | ID | Section |
 |---|---|---|---|
@@ -68,7 +66,7 @@ MAX is a native, local-first Android productivity system developed under **CYBER
 
 ## What Is MAX?
 
-`[ 01 // OVERVIEW ]` · `[ MODEL: TWO-TRACK / ONE-LINK ]`
+`[ 01  OVERVIEW ]` · `[ MODEL: TWO-TRACK / ONE-LINK ]`
 
 MAX is engineered for **students, developers, freelancers, and early founders** who think out loud faster than they type—and need spoken context to turn into durable records and reliable execution without cloud lock-in.
 
@@ -90,7 +88,7 @@ Local-first persistence keeps recording, playback, FTS4 search, task completion,
 
 ## Key Features
 
-`[ 02 // CAPABILITIES ]` · `[ SUBSYSTEM INVENTORY ]`
+`[ 02 CAPABILITIES ]` · `[ SUBSYSTEM INVENTORY ]`
 
 ### 1. Voice Intelligence
 `[ RUNTIME: OFFLINE-FIRST ]` · `[ AUDIO: AAC-LC ADTS · 16 kHz MONO · 32 kbps CBR ]`
@@ -162,7 +160,7 @@ Local-first persistence keeps recording, playback, FTS4 search, task completion,
 
 ## How MAX Works
 
-`[ 03 // EXECUTION FLOW ]` · `[ OFFLINE vs. ONLINE BOUNDARY ]`
+`[ 03  EXECUTION FLOW ]` · `[ OFFLINE vs. ONLINE BOUNDARY ]`
 
 ```mermaid
 flowchart TD
@@ -198,7 +196,7 @@ flowchart TD
 
 ## Technology Stack
 
-`[ 04 // STACK ]` · `[ VERIFIED FROM GRADLE & VERSION CATALOG ]`
+`[ 04  STACK ]` · `[ VERIFIED FROM GRADLE & VERSION CATALOG ]`
 
 All versions below are verified directly against [`gradle/libs.versions.toml`](gradle/libs.versions.toml), [`app/build.gradle.kts`](app/build.gradle.kts), and [`gradle/wrapper/gradle-wrapper.properties`](gradle/wrapper/gradle-wrapper.properties).
 
@@ -221,7 +219,7 @@ All versions below are verified directly against [`gradle/libs.versions.toml`](g
 
 ## Architecture
 
-`[ 05 // TOPOLOGY ]` · `[ SINGLE-MODULE MVVM :app ]`
+`[ 05  TOPOLOGY ]` · `[ SINGLE-MODULE MVVM :app ]`
 
 MAX runs as a single `:app` module organized by core platform primitives, repositories, domain rules, and feature packages wired through [`MaxAppContainer.kt`](app/src/main/java/com/example/di/MaxAppContainer.kt), backed by Room v7 (`max_app_v1.db`, 20 entities). See [ARCHITECTURE.md](ARCHITECTURE.md) for invariants `I1`–`I6`.
 
@@ -260,7 +258,7 @@ app/src/main/java/com/example/
 
 ## Installation and Build Instructions
 
-`[ 06 // DEPLOY & BUILD ]` · `[ RELEASE APK + SOURCE COMPILE ]`
+`[ 06  DEPLOY & BUILD ]` · `[ RELEASE APK + SOURCE COMPILE ]`
 
 ### A. Install the Published APK
 
@@ -315,7 +313,7 @@ java -Xmx64m "-Dorg.gradle.appname=gradlew" -classpath ".\gradle\wrapper\gradle-
 
 ## Firebase and AI Configuration
 
-`[ 07 // AI GATEWAY ]` · `[ FIREBASE AI LOGIC + ISOLATED MEMORY ]`
+`[ 07  AI GATEWAY ]` · `[ FIREBASE AI LOGIC + ISOLATED MEMORY ]`
 
 ### Fresh Clone Build vs. Live AI Execution
 - **Compiling Without `google-services.json`:** `app/google-services.json` is intentionally not tracked. Because [`app/build.gradle.kts`](app/build.gradle.kts) configures `MissingGoogleServicesStrategy.WARN` and [`gradle.properties`](gradle.properties) enables `googleServices.missing.passthrough=true`, both `:app:assembleDebug` and `:app:testDebugUnitTest` compile cleanly on a fresh clone.
@@ -352,7 +350,7 @@ java -Xmx64m "-Dorg.gradle.appname=gradlew" -classpath ".\gradle\wrapper\gradle-
 
 ## Permissions
 
-`[ 08 // MANIFEST SCOPE ]` · `[ LEAST-PRIVILEGE MATRIX ]`
+`[ 08  MANIFEST SCOPE ]` · `[ LEAST-PRIVILEGE MATRIX ]`
 
 Every permission below is verified directly against [`app/src/main/AndroidManifest.xml`](app/src/main/AndroidManifest.xml) and merged library manifests:
 
@@ -375,7 +373,7 @@ MAX does **not** request `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `REA
 
 ## Privacy and Security
 
-`[ 09 // SECURITY POSTURE ]` · `[ KEYSTORE AES-256-GCM + APP SANDBOX ]`
+`[ 09  SECURITY POSTURE ]` · `[ KEYSTORE AES-256-GCM + APP SANDBOX ]`
 
 - **Private Recording Directory:** Recorded `.aac` clips live inside `context.filesDir/recordings/` using UUID filenames and a `.nomedia` sentinel so gallery/media scanners ignore them.
 - **Selective At-Rest Memory Encryption:** `MemoryCryptoHelper` encrypts `title` and `content` using Android Keystore **AES-256-GCM** (`ENC_V1:` envelope, `256`-bit key) for sensitive categories (`FINANCIAL`, `CUSTOMER_CLIENT`, `COMPANY_DETAIL`, `EXAM_SCHEDULE`, `CREDENTIALS_NOTE`) and user-protected `profile_memories` entries (stripping plaintext `keywords_csv` from FTS). Standard Room tables (`notes`, `action_items`, `chat_messages`, etc.) and user-initiated JSON exports (`BackupRepository`) are **not** encrypted by MAX and depend on Android's sandbox / user storage handling. *(Non-Keystore JVM/Robolectric test hosts use a reversible `LOCAL_V1:` test envelope.)*
@@ -387,7 +385,7 @@ MAX does **not** request `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `REA
 
 ## Testing
 
-`[ 10 // VERIFICATION ]` · `[ 44 / 44 UNIT + ROBOLECTRIC PASS ]`
+`[ 10  VERIFICATION ]` · `[ 44 / 44 UNIT + ROBOLECTRIC PASS ]`
 
 ### Executed Unit & Robolectric Suite
 Verified on host JVM (`OpenJDK 21.0.13.1`, Robolectric `4.16.1` pinned to `sdk = 36` in [`robolectric.properties`](app/src/test/resources/robolectric.properties)):
@@ -423,7 +421,7 @@ STATUS // PASS : 44 / 44 tests executed (0 failed, 0 skipped) across 7 test suit
 
 ## Device Compatibility
 
-`[ 11 // TARGET MATRIX ]` · `[ MIN SDK 24 // TARGET SDK 37 ]`
+`[ 11  TARGET MATRIX ]` · `[ MIN SDK 24 // TARGET SDK 37 ]`
 
 - **Configured SDK Envelope:** `minSdk = 24` (Android 7.0), `targetSdk = 37`, `compileSdk = 37`.
 - **Primary Runtime Target:** Designed and API-guarded chiefly for **Android 10 (API 29) through Android 16+**, including runtime checks for `PlaybackParams` (API 23+), Notification Channels (API 26+), `SCHEDULE_EXACT_ALARM` (API 31+), `POST_NOTIFICATIONS` (API 33+), `USE_FULL_SCREEN_INTENT` and `TileService` `PendingIntent` behavior (API 34+), and `BiometricManager` strong/credential authenticators (API 30+).
@@ -435,7 +433,7 @@ STATUS // PASS : 44 / 44 tests executed (0 failed, 0 skipped) across 7 test suit
 
 ## Documentation Index
 
-`[ 12 // TECHNICAL DOCS ]` · `[ REPOSITORY ARCHIVE ]`
+`[ 12 TECHNICAL DOCS ]` · `[ REPOSITORY ARCHIVE ]`
 
 > [!NOTE]
 > Several architecture and design documents below capture earlier `v1.0`–`v1.1` milestones (for example, `DATABASE_SCHEMA.md` covers Room v1 prior to v7 tables, `DESIGN_SYSTEM.md` describes the earlier charcoal palette, `SECURITY.md` mentions a since-removed 18+ age gate, and `KNOWN_ISSUES.md` lists Live Voice and Deep Research as deferred prior to implementation). Where documents diverge, the Kotlin sources and Gradle configuration are authoritative.
@@ -473,7 +471,7 @@ Additional design/milestone records at repository root: [COLOR_PALETTE_REFERENCE
 
 ## Roadmap and Known Limitations
 
-`[ 13 // GAPS & HORIZON ]` · `[ VERIFIED CONSTRAINTS ]`
+`[ 13 GAPS & HORIZON ]` · `[ VERIFIED CONSTRAINTS ]`
 
 ### Verified Current Limitations
 - **Physical Benchmarks Pending:** Capture cold-start latency, 4-device ADTS codec recovery, 5,000-note FTS4 timing, overnight Doze alarm soak tests, and TalkBack audits await hardware execution.
@@ -492,7 +490,7 @@ Additional design/milestone records at repository root: [COLOR_PALETTE_REFERENCE
 
 ## Contributions and Support
 
-`[ 14 // MAINTAINER CHANNELS ]` · `[ ISSUES & PATCHES ]`
+`[ 14  MAINTAINER CHANNELS ]` · `[ ISSUES & PATCHES ]`
 
 - **Bug Reports & Feature Requests:** Open an issue via [GitHub Issues](https://github.com/ANONYMOUSworld112/MAX-App-vintage/issues) with device model, Android version, reproduction steps, and logs.
 - **Technical Questions:** Use [GitHub Issues](https://github.com/ANONYMOUSworld112/MAX-App-vintage/issues) for architecture, build, or Firebase configuration inquiries.
@@ -504,7 +502,7 @@ Additional design/milestone records at repository root: [COLOR_PALETTE_REFERENCE
 
 ## License and Ownership
 
-`[ 15 // RIGHTS & BRAND ]` · `[ CYBERBLACK ]`
+`[ 15  RIGHTS & BRAND ]` · `[ CYBERBLACK ]`
 
 **No `LICENSE` file is currently included in this repository.** All rights remain reserved unless an explicit license file is added; public repository visibility does not grant rights to reuse, modify, or redistribute source code or compiled binaries.
 
