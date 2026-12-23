@@ -1,7 +1,7 @@
 package com.example.features.assistant
 
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -751,7 +751,7 @@ fun CitationChipRow(
             AssistChip(
                 onClick = {
                     runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cite.uri)))
+                        context.startActivity(Intent(Intent.ACTION_VIEW, cite.uri.toUri()))
                     }
                 },
                 leadingIcon = { Icon(Icons.Rounded.OpenInNew, null, modifier = Modifier.size(14.dp)) },

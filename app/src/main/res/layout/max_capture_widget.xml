@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -17,7 +18,8 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="4dp"
-        android:paddingEnd="8dp">
+        android:paddingEnd="8dp"
+        tools:ignore="UseCompoundDrawables">
 
         <ImageView
             android:layout_width="34dp"
@@ -39,10 +41,11 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <View
+    <ImageView
         android:layout_width="1dp"
         android:layout_height="24dp"
-        android:background="#34342F" />
+        android:background="#34342F"
+        android:importantForAccessibility="no" />
 
     <LinearLayout
         android:id="@+id/widget_ask_btn"
@@ -52,7 +55,8 @@
         android:gravity="center"
         android:orientation="horizontal"
         android:paddingStart="8dp"
-        android:paddingEnd="6dp">
+        android:paddingEnd="6dp"
+        tools:ignore="UseCompoundDrawables">
 
         <ImageView
             android:layout_width="20dp"

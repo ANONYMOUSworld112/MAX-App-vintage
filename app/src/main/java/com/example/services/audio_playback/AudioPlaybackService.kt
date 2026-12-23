@@ -129,7 +129,7 @@ class AudioPlaybackService : Service() {
                 )
                 setDataSource(path)
                 setOnPreparedListener { player ->
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && currentSpeed != 1f) {
+                    if (currentSpeed != 1f) {
                         runCatching {
                             player.playbackParams = PlaybackParams().setSpeed(currentSpeed)
                         }
@@ -217,7 +217,7 @@ class AudioPlaybackService : Service() {
         val allowed = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
         currentSpeed = allowed.minByOrNull { kotlin.math.abs(it - speed) } ?: 1f
         val mp = mediaPlayer
-        if (mp != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        if (mp != null) {
             val wasPlaying = mp.isPlaying
             runCatching {
                 mp.playbackParams = PlaybackParams().setSpeed(currentSpeed)
@@ -319,12 +319,7 @@ class AudioPlaybackService : Service() {
     }
 
     private fun stopForegroundCompat() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } else {
-            @Suppress("DEPRECATION")
-            stopForeground(true)
-        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
     override fun onDestroy() {

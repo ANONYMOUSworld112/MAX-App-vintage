@@ -6,6 +6,7 @@ import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Handler
+import androidx.core.net.toUri
 import android.os.Looper
 import android.provider.OpenableColumns
 import android.speech.tts.TextToSpeech
@@ -82,7 +83,7 @@ object MaxAlertTtsPlayer {
     ): Uri? {
         val chosen = resolveSoundUriString(reminderSoundUri, globalDefaultSoundUri)
         if (!chosen.isNullOrBlank()) {
-            return runCatching { Uri.parse(chosen) }.getOrNull()
+            return runCatching { chosen.toUri() }.getOrNull()
         }
         return RingtoneManager.getDefaultUri(fallbackRingtoneType)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)

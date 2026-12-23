@@ -2,7 +2,7 @@ package com.example.data.repository
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
+import androidx.core.graphics.toColorInt
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import androidx.core.content.FileProvider
@@ -120,24 +120,24 @@ class ExportRepository(
             val canvas = page.canvas
 
             val titlePaint = Paint().apply {
-                color = Color.parseColor("#0F172A")
+                color = "#0F172A".toColorInt()
                 textSize = 20f
                 isFakeBoldText = true
                 isAntiAlias = true
             }
             val metaPaint = Paint().apply {
-                color = Color.parseColor("#475569")
+                color = "#475569".toColorInt()
                 textSize = 11f
                 isAntiAlias = true
             }
             val headingPaint = Paint().apply {
-                color = Color.parseColor("#2563EB")
+                color = "#2563EB".toColorInt()
                 textSize = 13f
                 isFakeBoldText = true
                 isAntiAlias = true
             }
             val bodyPaint = Paint().apply {
-                color = Color.parseColor("#1E293B")
+                color = "#1E293B".toColorInt()
                 textSize = 11f
                 isAntiAlias = true
             }

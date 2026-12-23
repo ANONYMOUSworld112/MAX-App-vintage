@@ -129,10 +129,12 @@ class QuickCaptureActivity : ComponentActivity() {
                 }
             } ?: com.example.ui.theme.MaxColorPalette.DEFAULT
 
+            val session by RecordingForegroundService.sessionState.collectAsStateWithLifecycle()
+
             MaxTheme(darkTheme = isDark, palette = activePalette) {
                 QuickCaptureScreen(
                     launchRoute = launchRoute,
-                    needsMicPermission = pendingAutoStart.value && !RecordingForegroundService.sessionState.value.isActive,
+                    needsMicPermission = pendingAutoStart.value && !session.isActive,
                     onRequestPermission = { micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
                     onPauseToggle = { isPaused ->
                         RecordingForegroundService.sendCommand(

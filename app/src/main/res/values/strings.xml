@@ -10,12 +10,6 @@
     <string name="shortcut_capture_long">Quick Voice Capture</string>
     <string name="shortcut_actions_short">Actions</string>
     <string name="shortcut_actions_long">Open Tasks &amp; Alarms</string>
-    <string name="app_tagline">Say it once. Hear it again exactly as you thought it. Get reminded until it is done.</string>
-    <string name="nav_home">Home</string>
-    <string name="nav_vault">Vault</string>
-    <string name="nav_actions">Actions</string>
-    <string name="nav_calendar">Calendar</string>
-    <string name="nav_settings">Settings</string>
     <string name="notif_channel_recording">Voice Recording</string>
     <string name="notif_channel_recording_desc">Shown while MAX is actively recording your voice.</string>
     <string name="notif_channel_capture_shortcut">Quick Capture Shortcut</string>
@@ -41,8 +35,6 @@
     <string name="action_resume">Resume</string>
     <string name="action_done">Done</string>
     <string name="action_snooze">Snooze 10m</string>
-    <string name="action_hear_idea">Hear the idea</string>
     <string name="action_open">Open</string>
     <string name="action_add_reminder">Add reminder</string>
-    <string name="original_deleted">Original deleted</string>
 </resources>

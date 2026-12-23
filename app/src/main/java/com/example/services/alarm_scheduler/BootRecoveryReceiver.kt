@@ -21,10 +21,8 @@ class BootRecoveryReceiver : BroadcastReceiver() {
         if (intent.action !in validActions) return
 
         // Avoid crashing on credential-encrypted Room DB before the user unlocks the device
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
-            val um = context.getSystemService(Context.USER_SERVICE) as? android.os.UserManager
-            if (um != null && !um.isUserUnlocked) return
-        }
+        val um = context.getSystemService(Context.USER_SERVICE) as? android.os.UserManager
+        if (um != null && !um.isUserUnlocked) return
 
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
