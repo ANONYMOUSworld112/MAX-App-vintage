@@ -236,9 +236,9 @@ fun MaxSearchField(
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            focusedContainerColor = MaterialTheme.colorScheme.background,
+            unfocusedContainerColor = MaterialTheme.colorScheme.background,
+            focusedBorderColor = MaterialTheme.colorScheme.onSurface,
             unfocusedBorderColor = MaxThemeDefaults.semanticColors.border,
             cursorColor = MaterialTheme.colorScheme.primary,
             focusedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -465,33 +465,37 @@ fun SectionHeader(
 fun WaveformCanvas(
     samples: List<Float>,
     activeColor: Color = MaterialTheme.colorScheme.primary,
-    inactiveColor: Color = MaterialTheme.colorScheme.outlineVariant,
+    inactiveColor: Color = MaxThemeDefaults.semanticColors.waveformInactive,
     progressFraction: Float = 1f,
+    barCountOverride: Int = 36,
     modifier: Modifier = Modifier,
 ) {
     Canvas(modifier = modifier) {
-        val barCount = maxOf(samples.size, 32)
         val gap = 3.dp.toPx()
-        val barWidth = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(2.dp.toPx())
+        val desiredBarWidth = 3.dp.toPx()
+        val maxBarsByWidth = ((size.width + gap) / (desiredBarWidth + gap)).toInt().coerceAtLeast(16)
+        val barCount = barCountOverride.coerceIn(16, maxBarsByWidth)
+        val barWidth = desiredBarWidth
         val centerY = size.height / 2f
-        val maxBarHeight = size.height * 0.92f
+        val maxBarHeight = size.height * 0.96f
 
         for (i in 0 until barCount) {
             val amp = if (samples.isEmpty()) {
-                0.15f
+                val wave = kotlin.math.abs(kotlin.math.sin((i + 1) * 0.93))
+                val mod = ((i * 7 + 3) % 11) / 11f
+                (0.20f + 0.78f * (wave.toFloat() * 0.55f + mod * 0.45f)).coerceIn(0.18f, 0.98f)
             } else {
                 val sampleIdx = (i * samples.size / barCount).coerceIn(0, samples.lastIndex)
-                samples[sampleIdx].coerceIn(0.08f, 1f)
+                samples[sampleIdx].coerceIn(0.16f, 1f)
             }
             val barHeight = (maxBarHeight * amp).coerceAtLeast(4.dp.toPx())
             val x = i * (barWidth + gap)
             val fraction = if (barCount <= 1) 1f else i.toFloat() / (barCount - 1)
             val color = if (fraction <= progressFraction) activeColor else inactiveColor
-            drawRoundRect(
+            drawRect(
                 color = color,
                 topLeft = Offset(x, centerY - barHeight / 2f),
                 size = Size(barWidth, barHeight),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
             )
         }
     }

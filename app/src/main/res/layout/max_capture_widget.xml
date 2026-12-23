@@ -34,7 +34,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="@string/widget_capture"
-            android:textColor="#F1F5F9"
+            android:textColor="#EDEBE5"
             android:textSize="13sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -42,7 +42,7 @@
     <View
         android:layout_width="1dp"
         android:layout_height="24dp"
-        android:background="#29313C" />
+        android:background="#34342F" />
 
     <LinearLayout
         android:id="@+id/widget_ask_btn"
@@ -67,7 +67,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="@string/widget_ask_max"
-            android:textColor="#60A5FA"
+            android:textColor="#D9582E"
             android:textSize="13sp"
             android:textStyle="bold" />
     </LinearLayout>

@@ -25,45 +25,58 @@ import kotlin.math.pow
 class ThemeSystemTest {
 
     @Test
-    fun paletteRegistry_containsTenDistinctPalettesWithObsidianBlueDefault() {
+    fun paletteRegistry_containsTenDistinctPalettesWithCarbonOrangeDefault() {
         val palettes = MaxColorPalette.entries
         assertEquals(10, palettes.size)
-        assertEquals(MaxColorPalette.OBSIDIAN_BLUE, MaxColorPalette.DEFAULT)
+        assertEquals(MaxColorPalette.CARBON_ORANGE, MaxColorPalette.DEFAULT)
         assertEquals(10, palettes.map { it.id }.toSet().size)
         assertEquals(10, palettes.map { it.displayName }.toSet().size)
     }
 
     @Test
-    fun fromId_resolvesKnownIdsAndFallsBackToObsidianBlue() {
+    fun fromId_resolvesKnownIdsAndFallsBackToCarbonOrange() {
         MaxColorPalette.entries.forEach { palette ->
             assertEquals(palette, MaxColorPalette.fromId(palette.id))
             assertEquals(palette, MaxColorPalette.fromId(palette.id.uppercase()))
         }
-        assertEquals(MaxColorPalette.OBSIDIAN_BLUE, MaxColorPalette.fromId(null))
-        assertEquals(MaxColorPalette.OBSIDIAN_BLUE, MaxColorPalette.fromId(""))
-        assertEquals(MaxColorPalette.OBSIDIAN_BLUE, MaxColorPalette.fromId("unknown_theme"))
+        assertEquals(MaxColorPalette.CARBON_ORANGE, MaxColorPalette.fromId(null))
+        assertEquals(MaxColorPalette.CARBON_ORANGE, MaxColorPalette.fromId(""))
+        assertEquals(MaxColorPalette.CARBON_ORANGE, MaxColorPalette.fromId("unknown_theme"))
     }
 
     @Test
-    fun defaultPreferences_areDarkFirstWithObsidianBlue() {
+    fun defaultPreferences_areDarkFirstWithCarbonOrange() {
         val defaults = MaxUserPreferences()
         assertEquals(ThemeMode.DARK, defaults.themeMode)
-        assertEquals(MaxColorPalette.OBSIDIAN_BLUE.id, defaults.themePaletteId)
+        assertEquals(MaxColorPalette.CARBON_ORANGE.id, defaults.themePaletteId)
+        assertTrue(defaults.autoPersonalityAccent)
     }
 
     @Test
-    fun darkColorSchemes_shareExactCharcoalBaseAndIndependentErrorColors() {
-        val baseline = buildMaxColorScheme(MaxColorPalette.OBSIDIAN_BLUE, darkTheme = true)
-        assertEquals(Color(0xFF080A0D), MaxDarkBackground)
-        assertEquals(Color(0xFF0E1116), MaxDarkSurface)
-        assertEquals(Color(0xFF12161C), MaxDarkSurfaceContainerLow)
-        assertEquals(Color(0xFF171C23), MaxDarkSurfaceContainer)
-        assertEquals(Color(0xFF1F2630), MaxDarkSurfaceContainerHigh)
-        assertEquals(Color(0xFF29313C), MaxDarkSurfaceContainerHighest)
-        assertEquals(Color(0xFF323B47), MaxDarkOutline)
-        assertEquals(Color(0xFF252B32), MaxDarkOutlineVariant)
-        assertEquals(Color(0xFFF3F6FA), MaxDarkTextPrimary)
-        assertEquals(Color(0xFFAAB4C0), MaxDarkTextSecondary)
+    fun forProfile_mapsEachBuiltInPersonalityToDistinctPaletteAndRespectsFallback() {
+        assertEquals(MaxColorPalette.CARBON_ORANGE, MaxColorPalette.forProfile("PERSONAL"))
+        assertEquals(MaxColorPalette.OBSIDIAN_BLUE, MaxColorPalette.forProfile("STUDENT"))
+        assertEquals(MaxColorPalette.ONYX_AMBER, MaxColorPalette.forProfile("FOUNDER"))
+        assertEquals(MaxColorPalette.CARBON_EMERALD, MaxColorPalette.forProfile("DEVELOPER"))
+        assertEquals(
+            MaxColorPalette.GRAPHITE_VIOLET,
+            MaxColorPalette.forProfile("CUSTOM_RESEARCHER", MaxColorPalette.GRAPHITE_VIOLET.id),
+        )
+    }
+
+    @Test
+    fun darkColorSchemes_shareExactMatteCarbonBaseAndIndependentErrorColors() {
+        val baseline = buildMaxColorScheme(MaxColorPalette.CARBON_ORANGE, darkTheme = true)
+        assertEquals(Color(0xFF121211), MaxDarkBackground)
+        assertEquals(Color(0xFF121211), MaxDarkSurface)
+        assertEquals(Color(0xFF171715), MaxDarkSurfaceContainerLow)
+        assertEquals(Color(0xFF1C1C19), MaxDarkSurfaceContainer)
+        assertEquals(Color(0xFF232320), MaxDarkSurfaceContainerHigh)
+        assertEquals(Color(0xFF2C2C28), MaxDarkSurfaceContainerHighest)
+        assertEquals(Color(0xFFEDEBE5), MaxDarkOutline)
+        assertEquals(Color(0xFF34342F), MaxDarkOutlineVariant)
+        assertEquals(Color(0xFFEDEBE5), MaxDarkTextPrimary)
+        assertEquals(Color(0xFFA5A39C), MaxDarkTextSecondary)
 
         MaxColorPalette.entries.forEach { palette ->
             val cs = buildMaxColorScheme(palette, darkTheme = true)

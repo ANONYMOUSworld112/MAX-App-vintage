@@ -1,8 +1,10 @@
 package com.example.core.security
 
 import android.content.Context
+import android.os.Build
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
+import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
@@ -34,12 +36,17 @@ import com.example.core.design.MaxPrimaryButton
 import com.example.ui.theme.MaxMonoLabel
 
 object MaxAppLock {
-    private const val ALLOWED_AUTHENTICATORS = BIOMETRIC_STRONG or DEVICE_CREDENTIAL
+    private val allowedAuthenticators: Int
+        get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            BIOMETRIC_STRONG or DEVICE_CREDENTIAL
+        } else {
+            BIOMETRIC_WEAK or DEVICE_CREDENTIAL
+        }
 
-    fun canAuthenticate(context: Context): Boolean {
+    fun canAuthenticate(context: Context): Boolean = runCatching {
         val manager = BiometricManager.from(context)
-        return manager.canAuthenticate(ALLOWED_AUTHENTICATORS) == BiometricManager.BIOMETRIC_SUCCESS
-    }
+        manager.canAuthenticate(allowedAuthenticators) == BiometricManager.BIOMETRIC_SUCCESS
+    }.getOrDefault(false)
 
     fun showPrompt(
         activity: FragmentActivity,
@@ -68,12 +75,16 @@ object MaxAppLock {
                 }
             },
         )
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle(title)
-            .setSubtitle(subtitle)
-            .setAllowedAuthenticators(ALLOWED_AUTHENTICATORS)
-            .build()
-        prompt.authenticate(info)
+        runCatching {
+            val info = BiometricPrompt.PromptInfo.Builder()
+                .setTitle(title)
+                .setSubtitle(subtitle)
+                .setAllowedAuthenticators(allowedAuthenticators)
+                .build()
+            prompt.authenticate(info)
+        }.onFailure { err ->
+            onError(err.localizedMessage ?: "Unable to launch authentication prompt.")
+        }
     }
 }
 

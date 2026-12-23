@@ -46,7 +46,7 @@ fun ResearchTab(
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "research_input") {
@@ -58,7 +58,7 @@ fun ResearchTab(
                     Icon(
                         imageVector = Icons.Rounded.Public,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.secondary,
                     )
                     Text("Deep Web Research", style = MaterialTheme.typography.titleMedium)
                 }
@@ -75,6 +75,7 @@ fun ResearchTab(
                     label = { Text("What should MAX research?") },
                     placeholder = { Text("e.g., Best offline-first sync patterns for Android in 2026") },
                     maxLines = 3,
+                    shape = MaterialTheme.shapes.small,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("research_topic_input"),
@@ -84,6 +85,8 @@ fun ResearchTab(
                     if (state.isRunning) {
                         OutlinedButton(
                             onClick = onCancelResearch,
+                            shape = MaterialTheme.shapes.small,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
@@ -97,6 +100,7 @@ fun ResearchTab(
                         Button(
                             onClick = onStartResearch,
                             enabled = state.topic.isNotBlank(),
+                            shape = MaterialTheme.shapes.small,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)

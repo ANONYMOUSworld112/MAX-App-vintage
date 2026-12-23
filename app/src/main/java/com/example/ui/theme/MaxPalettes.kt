@@ -259,35 +259,35 @@ enum class MaxColorPalette(
     ),
     CARBON_ORANGE(
         id = "carbon_orange",
-        displayName = "Carbon Orange",
-        description = "Energetic & bold",
+        displayName = "Carbon Vermilion",
+        description = "Editorial, bold, default",
         dark = MaxPaletteTokens(
-            primary = Color(0xFFFF9A62),
-            onPrimary = Color(0xFF080A0D),
-            primaryContainer = Color(0xFF351F14),
-            onPrimaryContainer = Color(0xFFFFDFCD),
-            secondary = Color(0xFFFFC08C),
-            onSecondary = Color(0xFF080A0D),
-            secondaryContainer = Color(0xFF30231A),
-            onSecondaryContainer = Color(0xFFFFE8D4),
-            tertiary = Color(0xFFD98B70),
-            onTertiary = Color(0xFF080A0D),
-            tertiaryContainer = Color(0xFF2E1E19),
-            onTertiaryContainer = Color(0xFFF6D9CE),
+            primary = Color(0xFFD9582E),
+            onPrimary = Color(0xFF121211),
+            primaryContainer = Color(0xFF331810),
+            onPrimaryContainer = Color(0xFFFFDCD0),
+            secondary = Color(0xFF9FB1A9),
+            onSecondary = Color(0xFF121211),
+            secondaryContainer = Color(0xFF1E2622),
+            onSecondaryContainer = Color(0xFFDCE7E2),
+            tertiary = Color(0xFF9FB1A9),
+            onTertiary = Color(0xFF121211),
+            tertiaryContainer = Color(0xFF1D2421),
+            onTertiaryContainer = Color(0xFFD3E1DA),
         ),
         light = MaxPaletteTokens(
-            primary = Color(0xFFB24313),
+            primary = Color(0xFFB83E17),
             onPrimary = Color(0xFFFFFFFF),
-            primaryContainer = Color(0xFFFFDEC9),
-            onPrimaryContainer = Color(0xFF5A1D04),
-            secondary = Color(0xFF965424),
+            primaryContainer = Color(0xFFFFDFD4),
+            onPrimaryContainer = Color(0xFF5A1804),
+            secondary = Color(0xFF43594F),
             onSecondary = Color(0xFFFFFFFF),
-            secondaryContainer = Color(0xFFFFE5D0),
-            onSecondaryContainer = Color(0xFF4A250A),
-            tertiary = Color(0xFF8C4630),
+            secondaryContainer = Color(0xFFD6E3DD),
+            onSecondaryContainer = Color(0xFF15241D),
+            tertiary = Color(0xFF3F5C52),
             onTertiary = Color(0xFFFFFFFF),
-            tertiaryContainer = Color(0xFFF8DDD3),
-            onTertiaryContainer = Color(0xFF471F12),
+            tertiaryContainer = Color(0xFFD3DFD9),
+            onTertiaryContainer = Color(0xFF12231D),
         ),
     ),
     SLATE_INDIGO(
@@ -358,11 +358,25 @@ enum class MaxColorPalette(
     );
 
     companion object {
-        val DEFAULT: MaxColorPalette = OBSIDIAN_BLUE
+        val DEFAULT: MaxColorPalette = CARBON_ORANGE
 
         fun fromId(id: String?): MaxColorPalette {
             if (id.isNullOrBlank()) return DEFAULT
             return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: DEFAULT
+        }
+
+        /**
+         * Automatically shifts the accent palette based on the active personality profile.
+         * Falls back to the user's manually chosen palette for custom profiles.
+         */
+        fun forProfile(profileId: String?, fallbackPaletteId: String? = null): MaxColorPalette {
+            return when (profileId?.trim()?.uppercase()) {
+                "PERSONAL" -> CARBON_ORANGE
+                "STUDENT" -> OBSIDIAN_BLUE
+                "FOUNDER" -> ONYX_AMBER
+                "DEVELOPER" -> CARBON_EMERALD
+                else -> fromId(fallbackPaletteId)
+            }
         }
     }
 }

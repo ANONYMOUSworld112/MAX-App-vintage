@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -194,13 +195,12 @@ fun WeeklyFocusBarChart(
                 val x = idx * slotWidth + (slotWidth - barWidth) / 2f
                 val y = maxH - barH
 
-                drawRoundRect(
+                drawRect(
                     color = cs.surfaceContainerHigh,
                     topLeft = Offset(x, 0f),
                     size = Size(barWidth, maxH),
-                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
                 )
-                drawRoundRect(
+                drawRect(
                     color = when {
                         bucket.focusMinutes == 0 -> cs.outlineVariant
                         isToday -> cs.primary
@@ -208,7 +208,6 @@ fun WeeklyFocusBarChart(
                     },
                     topLeft = Offset(x, y),
                     size = Size(barWidth, barH),
-                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
                 )
             }
         }
@@ -298,36 +297,61 @@ fun FocusScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 760.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 104.dp),
+            contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 28.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item(key = "focus_header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    MaxIconButton(
-                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        onClick = onBack,
-                        modifier = Modifier.testTag("focus_back_button"),
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isActive) activePhase.label else "FOCUS TIMER",
-                            style = MaxMonoLabel,
-                            color = if (isBreakPhase) sem.success else cs.primary,
-                        )
-                        Text(
-                            text = displayTitle,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = cs.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Focus",
+                                style = MaterialTheme.typography.displayMedium.copy(
+                                    fontSize = androidx.compose.ui.unit.TextUnit(40f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                    lineHeight = androidx.compose.ui.unit.TextUnit(41f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                    letterSpacing = androidx.compose.ui.unit.TextUnit(-1.2f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                ),
+                                color = cs.onSurface,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = "${if (isActive) activePhase.label else "FOCUS TIMER"} · $displayTitle",
+                                style = MaxMonoLabel,
+                                color = if (isBreakPhase) sem.success else cs.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = cs.background,
+                            border = BorderStroke(1.dp, cs.onSurface),
+                            onClick = onBack,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("focus_back_button"),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            ) {
+                                Text(
+                                    text = "Back",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = cs.onSurface,
+                                )
+                            }
+                        }
                     }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(thickness = 1.dp, color = cs.onSurface)
                     if (stats.focusStreakDays > 0) {
+                        Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),

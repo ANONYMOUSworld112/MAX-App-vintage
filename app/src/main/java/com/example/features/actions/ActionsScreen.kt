@@ -1,6 +1,16 @@
 package com.example.features.actions
 
+import android.app.Activity
+import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,45 +28,34 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import android.app.Activity
-import android.content.Intent
-import android.media.RingtoneManager
-import android.net.Uri
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -65,6 +64,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -73,16 +73,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.core.common.TimeFormatters
 import com.example.core.datastore.NotificationAlertMode
 import com.example.core.datastore.ReplyLanguage
 import com.example.core.design.AlarmHealthBanner
 import com.example.core.design.EmptyStateView
-import com.example.core.design.MaxCard
 import com.example.core.notifications.MaxAlertTtsPlayer
 import com.example.domain.models.ActionItem
 import com.example.domain.models.ActionType
@@ -90,15 +93,13 @@ import com.example.domain.models.AlarmHealthStatus
 import com.example.domain.models.DismissChallenge
 import com.example.domain.models.Priority
 import com.example.domain.models.ReminderAlertMode
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.SwapVert
 import com.example.domain.models.RepeatRule
 import com.example.domain.models.SubtaskItem
 import com.example.domain.models.VaultNote
 import com.example.ui.theme.MaxMonoLabel
 import com.example.ui.theme.MaxThemeDefaults
-import java.util.UUID
 import java.util.Calendar
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 @Composable
@@ -139,8 +140,8 @@ fun ActionsScreen(
     onStartFocus: (ActionItem) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var tabIndex by remember { mutableIntStateOf(0) } // 0=Upcoming/All, 1=Today, 2=Overdue, 3=Done
-    var priorityFilter by remember { mutableStateOf<Priority?>(null) } // null = All
+    var tabIndex by remember { mutableIntStateOf(0) } // 0=All grouped, 1=Done
+    var priorityFilter by remember { mutableStateOf<Priority?>(null) }
     var sortByPriority by remember { mutableStateOf(false) }
     var showEditorSheet by remember { mutableStateOf(false) }
     var editingAction by remember { mutableStateOf<ActionItem?>(null) }
@@ -158,33 +159,51 @@ fun ActionsScreen(
     val nowMs = remember { System.currentTimeMillis() }
     val startToday = remember(nowMs) { TimeFormatters.startOfDayMs(nowMs) }
     val endToday = remember(nowMs) { TimeFormatters.endOfDayMs(nowMs) }
+    val endTomorrow = remember(endToday) { endToday + 86_400_000L }
 
-    val filtered = remember(actions, tabIndex, priorityFilter, sortByPriority, startToday, endToday) {
-        val base = when (tabIndex) {
-            1 -> actions.filter { !it.isCompleted && (it.dueAtMs == null || it.dueAtMs in startToday..endToday) }
-            2 -> actions.filter { !it.isCompleted && it.dueAtMs != null && it.dueAtMs < startToday }
-            3 -> actions.filter { it.isCompleted }
-            else -> actions.filter { !it.isCompleted }
-        }.let { list ->
-            if (priorityFilter != null) list.filter { it.priority == priorityFilter } else list
-        }
-        if (sortByPriority) {
-            base.sortedWith(
-                compareByDescending<ActionItem> { it.priority.ordinal }
-                    .thenBy { it.dueAtMs ?: Long.MAX_VALUE }
-            )
+    fun sortItems(list: List<ActionItem>): List<ActionItem> = if (sortByPriority) {
+        list.sortedWith(
+            compareByDescending<ActionItem> { it.priority.ordinal }
+                .thenBy { it.dueAtMs ?: Long.MAX_VALUE }
+        )
+    } else {
+        list.sortedWith(
+            compareBy<ActionItem> { it.dueAtMs ?: Long.MAX_VALUE }
+                .thenByDescending { it.priority.ordinal }
+        )
+    }
+
+    val baseFiltered = remember(actions, priorityFilter) {
+        if (priorityFilter != null) actions.filter { it.priority == priorityFilter } else actions
+    }
+
+    val groupedSections = remember(baseFiltered, tabIndex, sortByPriority, startToday, endToday, endTomorrow) {
+        if (tabIndex == 1) {
+            listOf(Triple("Done", false, sortItems(baseFiltered.filter { it.isCompleted })))
         } else {
-            base.sortedWith(
-                compareBy<ActionItem> { it.dueAtMs ?: Long.MAX_VALUE }
-                    .thenByDescending { it.priority.ordinal }
-            )
+            val open = baseFiltered.filter { !it.isCompleted }
+            val slipped = sortItems(open.filter { it.dueAtMs != null && it.dueAtMs < startToday })
+            val today = sortItems(open.filter { it.dueAtMs == null || it.dueAtMs in startToday..endToday })
+            val tomorrow = sortItems(open.filter { it.dueAtMs != null && it.dueAtMs in (endToday + 1)..endTomorrow })
+            val upcoming = sortItems(open.filter { it.dueAtMs != null && it.dueAtMs > endTomorrow })
+            val done = sortItems(baseFiltered.filter { it.isCompleted }.take(8))
+            buildList {
+                if (slipped.isNotEmpty()) add(Triple("Slipped", true, slipped))
+                if (today.isNotEmpty()) add(Triple("Today", false, today))
+                if (tomorrow.isNotEmpty()) add(Triple("Tomorrow", false, tomorrow))
+                if (upcoming.isNotEmpty()) add(Triple("Upcoming", false, upcoming))
+                if (done.isNotEmpty()) add(Triple("Done", false, done))
+            }
         }
     }
+
+    val cs = MaterialTheme.colorScheme
+    val sem = MaxThemeDefaults.semanticColors
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(cs.background),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -192,11 +211,12 @@ fun ActionsScreen(
                 .fillMaxSize()
                 .widthIn(max = 720.dp),
         ) {
+            // Bold Actions header + solid vermilion rectangular New button
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(start = 22.dp, end = 22.dp, top = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -204,9 +224,14 @@ fun ActionsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Action Engine",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        text = "Actions",
+                        style = MaterialTheme.typography.displayMedium.copy(
+                            fontSize = 40.sp,
+                            lineHeight = 41.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-1.2).sp,
+                        ),
+                        color = cs.onSurface,
                     )
                     Button(
                         onClick = {
@@ -214,11 +239,23 @@ fun ActionsScreen(
                             editorPreLinkedNote = null
                             showEditorSheet = true
                         },
-                        modifier = Modifier.testTag("actions_new_button"),
+                        shape = MaterialTheme.shapes.small,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = cs.primary,
+                            contentColor = cs.onPrimary,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("actions_new_button"),
                     ) {
-                        Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("New")
+                        Text(
+                            "New",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                        )
                     }
                 }
 
@@ -226,20 +263,7 @@ fun ActionsScreen(
                     AlarmHealthBanner(health = alarmHealth, onFixClick = onOpenSettings)
                 }
 
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    val tabs = listOf("Open", "Today", "Overdue", "Done")
-                    tabs.forEachIndexed { idx, label ->
-                        SegmentedButton(
-                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabs.size),
-                            selected = tabIndex == idx,
-                            onClick = { tabIndex = idx },
-                            modifier = Modifier.testTag("actions_tab_$idx"),
-                        ) {
-                            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-
+                // Compact filter & sort row
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -248,12 +272,22 @@ fun ActionsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     FilterChip(
+                        selected = tabIndex == 0,
+                        onClick = { tabIndex = 0 },
+                        label = { Text("All") },
+                        modifier = Modifier.testTag("actions_tab_0"),
+                    )
+                    FilterChip(
+                        selected = tabIndex == 1,
+                        onClick = { tabIndex = 1 },
+                        label = { Text("Done") },
+                        modifier = Modifier.testTag("actions_tab_3"),
+                    )
+                    FilterChip(
                         selected = sortByPriority,
                         onClick = { sortByPriority = !sortByPriority },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.SwapVert, null, modifier = Modifier.size(16.dp))
-                        },
-                        label = { Text(if (sortByPriority) "Sort: Priority" else "Sort: Due") },
+                        leadingIcon = { Icon(Icons.Rounded.SwapVert, null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(if (sortByPriority) "Priority" else "Due") },
                         modifier = Modifier.testTag("actions_sort_priority"),
                     )
                     Priority.entries.reversed().forEach { pri ->
@@ -267,16 +301,12 @@ fun ActionsScreen(
                 }
             }
 
-            if (filtered.isEmpty()) {
+            if (groupedSections.isEmpty() || groupedSections.all { it.third.isEmpty() }) {
                 EmptyStateView(
                     icon = Icons.Rounded.TaskAlt,
-                    title = when (tabIndex) {
-                        2 -> "Nothing overdue"
-                        3 -> "No completed items yet"
-                        else -> "Your slate is clear"
-                    },
-                    subtitle = "Create manual tasks or alarm-grade reminders anytime — completely independent of AI.",
-                    actionLabel = "Add reminder",
+                    title = if (tabIndex == 1) "No completed items yet" else "Your slate is clear",
+                    subtitle = "Create tasks or alarm-grade reminders anytime.",
+                    actionLabel = "New action",
                     onAction = {
                         editingAction = null
                         editorPreLinkedNote = null
@@ -286,29 +316,47 @@ fun ActionsScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 104.dp),
                 ) {
-                    items(
-                        items = filtered,
-                        key = { it.id },
-                        contentType = { "action_item" },
-                    ) { item ->
-                        ActionItemCard(
-                            item = item,
-                            onToggleComplete = { onToggleComplete(item) },
-                            onToggleSubtask = { subId -> onToggleSubtask(item.id, subId) },
-                            onEdit = {
-                                editingAction = item
-                                editorPreLinkedNote = null
-                                showEditorSheet = true
-                            },
-                            onDelete = { onDeleteAction(item) },
-                            onStartFocus = { onStartFocus(item) },
-                            onOpenSourceNote = {
-                                item.sourceNoteId?.takeIf { !item.sourceNoteDeleted }?.let(onOpenSourceNote)
-                            },
-                        )
+                    groupedSections.forEach { (heading, isAccent, sectionItems) ->
+                        item(key = "section_$heading") {
+                            Column(modifier = Modifier.padding(top = if (heading == "Slipped") 10.dp else 18.dp)) {
+                                Text(
+                                    text = heading,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontSize = 14.sp,
+                                        lineHeight = 17.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    ),
+                                    color = if (isAccent) cs.primary else cs.onSurfaceVariant,
+                                    modifier = Modifier.padding(bottom = 6.dp),
+                                )
+                                HorizontalDivider(thickness = 1.dp, color = sem.border)
+                            }
+                        }
+                        items(
+                            items = sectionItems,
+                            key = { "${heading}_${it.id}" },
+                            contentType = { "action_item" },
+                        ) { item ->
+                            EditorialActionListRow(
+                                item = item,
+                                isSlipped = heading == "Slipped",
+                                onToggleComplete = { onToggleComplete(item) },
+                                onToggleSubtask = { subId -> onToggleSubtask(item.id, subId) },
+                                onEdit = {
+                                    editingAction = item
+                                    editorPreLinkedNote = null
+                                    showEditorSheet = true
+                                },
+                                onDelete = { onDeleteAction(item) },
+                                onStartFocus = { onStartFocus(item) },
+                                onOpenSourceNote = {
+                                    item.sourceNoteId?.takeIf { !item.sourceNoteDeleted }?.let(onOpenSourceNote)
+                                },
+                            )
+                            HorizontalDivider(thickness = 1.dp, color = sem.border)
+                        }
                     }
                 }
             }
@@ -353,8 +401,9 @@ fun ActionsScreen(
 }
 
 @Composable
-private fun ActionItemCard(
+private fun EditorialActionListRow(
     item: ActionItem,
+    isSlipped: Boolean,
     onToggleComplete: () -> Unit,
     onToggleSubtask: (String) -> Unit,
     onEdit: () -> Unit,
@@ -362,94 +411,82 @@ private fun ActionItemCard(
     onStartFocus: () -> Unit,
     onOpenSourceNote: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     val sem = MaxThemeDefaults.semanticColors
-    MaxCard(
-        onClick = onEdit,
-        modifier = Modifier.testTag("action_card_${item.id}"),
+    var expandSubtasks by remember { mutableStateOf(false) }
+
+    val metaText = remember(item, isSlipped) {
+        buildList {
+            item.dueAtMs?.let { due ->
+                add(if (isSlipped) TimeFormatters.formatDateTime(due) else TimeFormatters.formatTime(due))
+            }
+            if (item.subtasks.isNotEmpty()) {
+                add("subtasks ${item.subtasks.count { it.isDone }} of ${item.subtasks.size}")
+            }
+            if (item.repeatRule != RepeatRule.NONE) {
+                add("repeats ${item.repeatRule.label.lowercase()}")
+            }
+            if (item.sourceNoteId != null && !item.sourceNoteDeleted) {
+                add("hear idea")
+            } else if (item.sourceNoteDeleted) {
+                add("original deleted")
+            }
+            if (item.priority == Priority.HIGH) {
+                add("high")
+            }
+        }.joinToString(", ").ifBlank { item.type.label }
+    }
+
+    val isUrgentRing = isSlipped || item.priority == Priority.HIGH
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onEdit)
+            .padding(vertical = 13.dp)
+            .testTag("action_card_${item.id}"),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(
-                onClick = onToggleComplete,
-                modifier = Modifier.testTag("action_check_${item.id}"),
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Icon(
-                    imageVector = if (item.isCompleted) Icons.Rounded.CheckCircle
-                    else Icons.Rounded.RadioButtonUnchecked,
-                    contentDescription = if (item.isCompleted) "Completed" else "Complete action",
-                    tint = if (item.isCompleted) MaterialTheme.colorScheme.tertiary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = item.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = 16.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = if (item.isCompleted) cs.onSurfaceVariant else cs.onSurface,
                     textDecoration = if (item.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = item.type.label,
-                        style = MaxMonoLabel,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    val priColor = when (item.priority) {
-                        Priority.HIGH -> MaterialTheme.colorScheme.error
-                        Priority.MEDIUM -> sem.warning
-                        Priority.LOW -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = priColor.copy(alpha = 0.14f),
-                    ) {
-                        Text(
-                            text = item.priority.label.uppercase(),
-                            style = MaxMonoLabel,
-                            color = priColor,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                    item.dueAtMs?.let { due ->
-                        Text(
-                            text = TimeFormatters.formatDateTime(due),
-                            style = MaxMonoLabel,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (item.isAlarmGrade) {
-                        Icon(
-                            imageVector = Icons.Rounded.Alarm,
-                            contentDescription = "Alarm-grade reminder",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                    if (item.alertMode == ReminderAlertMode.SPEAK || item.alertMode == ReminderAlertMode.SOUND_AND_SPEAK) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                            contentDescription = "Reads text aloud",
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    } else if (!item.customSoundUri.isNullOrBlank()) {
-                        Icon(
-                            imageVector = Icons.Rounded.MusicNote,
-                            contentDescription = "Custom alert sound",
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                }
+                Text(
+                    text = metaText,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp,
+                    ),
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (item.sourceNoteId != null && !item.sourceNoteDeleted) {
+                        Modifier.clickable { onOpenSourceNote() }
+                    } else if (item.subtasks.isNotEmpty()) {
+                        Modifier.clickable { expandSubtasks = !expandSubtasks }
+                    } else {
+                        Modifier
+                    },
+                )
             }
+
             if (!item.isCompleted) {
                 IconButton(
                     onClick = onStartFocus,
@@ -458,7 +495,8 @@ private fun ActionItemCard(
                     Icon(
                         imageVector = Icons.Rounded.Timer,
                         contentDescription = "Start focus timer",
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = cs.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -466,24 +504,60 @@ private fun ActionItemCard(
                 onClick = onDelete,
                 modifier = Modifier.testTag("action_delete_${item.id}"),
             ) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete action", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "Delete action",
+                    tint = cs.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            // Right-aligned circular stroke checkbox (48dp touch target)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggleComplete)
+                    .testTag("action_check_${item.id}"),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .background(
+                            color = if (item.isCompleted) cs.primary else cs.background,
+                            shape = CircleShape,
+                        )
+                        .border(
+                            width = 2.dp,
+                            color = when {
+                                item.isCompleted -> cs.primary
+                                isUrgentRing -> cs.primary
+                                else -> cs.onSurfaceVariant
+                            },
+                            shape = CircleShape,
+                        ),
+                ) {
+                    if (item.isCompleted) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Completed",
+                            tint = cs.onPrimary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
             }
         }
 
-        if (item.subtasks.isNotEmpty()) {
+        if (item.subtasks.isNotEmpty() && expandSubtasks) {
             Spacer(modifier = Modifier.height(6.dp))
-            val doneCount = item.subtasks.count { it.isDone }
-            Text(
-                text = "Subtasks $doneCount/${item.subtasks.size}",
-                style = MaxMonoLabel,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
-            )
             item.subtasks.forEach { sub ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 4.dp),
+                        .padding(start = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(
@@ -491,60 +565,21 @@ private fun ActionItemCard(
                         modifier = Modifier.testTag("subtask_toggle_${sub.id}"),
                     ) {
                         Icon(
-                            imageVector = if (sub.isDone) Icons.Rounded.CheckCircle
-                            else Icons.Rounded.RadioButtonUnchecked,
+                            imageVector = if (sub.isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                             contentDescription = if (sub.isDone) "Subtask completed" else "Complete subtask",
-                            tint = if (sub.isDone) sem.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (sub.isDone) sem.success else cs.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
                     }
                     Text(
                         text = sub.title,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (sub.isDone) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        color = if (sub.isDone) cs.onSurfaceVariant else cs.onSurface,
                         textDecoration = if (sub.isDone) TextDecoration.LineThrough else TextDecoration.None,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                }
-            }
-        }
-
-        if (item.sourceNoteId != null) {
-            Spacer(modifier = Modifier.height(8.dp))
-            if (item.sourceNoteDeleted) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    Text(
-                        text = "Original deleted",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                    onClick = onOpenSourceNote,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(Icons.Rounded.Link, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text(
-                            text = "Hear idea: ${item.sourceNoteTitle ?: "Source note"}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
             }
         }
@@ -640,12 +675,8 @@ private fun ActionEditorBottomSheet(
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
-
-    // Quick time presets + exact Date/Time pickers
     var dueAtMs by remember {
-        mutableStateOf<Long?>(
-            existing?.dueAtMs ?: (System.currentTimeMillis() + TimeUnit.HOURS.toMillis(1))
-        )
+        mutableStateOf<Long?>(existing?.dueAtMs ?: (System.currentTimeMillis() + TimeUnit.HOURS.toMillis(1)))
     }
 
     if (showDatePicker) {
@@ -675,12 +706,8 @@ private fun ActionEditorBottomSheet(
                     }
                 ) { Text("Pick time") }
             },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
-            },
-        ) {
-            DatePicker(state = dateState)
-        }
+            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Cancel") } },
+        ) { DatePicker(state = dateState) }
     }
 
     if (showTimePicker) {
@@ -708,9 +735,7 @@ private fun ActionEditorBottomSheet(
                     }
                 ) { Text("Set time") }
             },
-            dismissButton = {
-                TextButton(onClick = { showTimePicker = false }) { Text("Cancel") }
-            },
+            dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Cancel") } },
             title = { Text("Choose alarm time") },
             text = { TimePicker(state = timeState) },
         )
@@ -731,11 +756,7 @@ private fun ActionEditorBottomSheet(
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionType.entries.forEach { t ->
-                    FilterChip(
-                        selected = type == t,
-                        onClick = { type = t },
-                        label = { Text(t.label) },
-                    )
+                    FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t.label) })
                 }
             }
 
@@ -780,25 +801,17 @@ private fun ActionEditorBottomSheet(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(
-                        onClick = {
-                            subtasks = subtasks.map { if (it.id == sub.id) it.copy(isDone = !it.isDone) else it }
-                        },
-                    ) {
+                    IconButton(onClick = {
+                        subtasks = subtasks.map { if (it.id == sub.id) it.copy(isDone = !it.isDone) else it }
+                    }) {
                         Icon(
                             imageVector = if (sub.isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                             contentDescription = "Toggle subtask",
                             tint = if (sub.isDone) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Text(
-                        text = sub.title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(
-                        onClick = { subtasks = subtasks.filterNot { it.id == sub.id } },
-                    ) {
+                    Text(sub.title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { subtasks = subtasks.filterNot { it.id == sub.id } }) {
                         Icon(Icons.Rounded.Close, contentDescription = "Remove subtask")
                     }
                 }
@@ -895,16 +908,11 @@ private fun ActionEditorBottomSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     DismissChallenge.entries.forEach { ch ->
-                        FilterChip(
-                            selected = challenge == ch,
-                            onClick = { challenge = ch },
-                            label = { Text(ch.label) },
-                        )
+                        FilterChip(selected = challenge == ch, onClick = { challenge = ch }, label = { Text(ch.label) })
                     }
                 }
             }
 
-            // Per-reminder custom sound or AI read-aloud text
             val effectivePreviewMode = MaxAlertTtsPlayer.resolveEffectiveAlertMode(alertMode, defaultAlertMode)
             Text("Alert sound or read aloud", style = MaxMonoLabel, color = MaterialTheme.colorScheme.primary)
             Row(
@@ -915,13 +923,7 @@ private fun ActionEditorBottomSheet(
                     FilterChip(
                         selected = alertMode == mode,
                         onClick = { alertMode = mode },
-                        label = {
-                            Text(
-                                if (mode == ReminderAlertMode.DEFAULT) {
-                                    "Default (${defaultAlertMode.label})"
-                                } else mode.label
-                            )
-                        },
+                        label = { Text(if (mode == ReminderAlertMode.DEFAULT) "Default (${defaultAlertMode.label})" else mode.label) },
                         modifier = Modifier.testTag("action_editor_alert_mode_${mode.name.lowercase()}"),
                     )
                 }
@@ -961,9 +963,7 @@ private fun ActionEditorBottomSheet(
                             }
                             runCatching { ringtonePickerLauncher.launch(intent) }
                         },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("action_editor_pick_ringtone"),
+                        modifier = Modifier.weight(1f).testTag("action_editor_pick_ringtone"),
                     ) {
                         Icon(Icons.Rounded.MusicNote, null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -971,9 +971,7 @@ private fun ActionEditorBottomSheet(
                     }
                     OutlinedButton(
                         onClick = { runCatching { audioFilePickerLauncher.launch(arrayOf("audio/*")) } },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("action_editor_pick_audio"),
+                        modifier = Modifier.weight(1f).testTag("action_editor_pick_audio"),
                     ) {
                         Icon(Icons.Rounded.AudioFile, null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -989,9 +987,7 @@ private fun ActionEditorBottomSheet(
                     label = { Text("Text to read aloud (optional)") },
                     supportingText = { Text("If blank, MAX reads the reminder title and notes aloud.") },
                     maxLines = 3,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("action_editor_spoken_text_input"),
+                    modifier = Modifier.fillMaxWidth().testTag("action_editor_spoken_text_input"),
                 )
             }
 
@@ -1043,9 +1039,7 @@ private fun ActionEditorBottomSheet(
                         }
                     }
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("action_editor_preview_alert"),
+                modifier = Modifier.fillMaxWidth().testTag("action_editor_preview_alert"),
             ) {
                 Icon(
                     imageVector = if (isPreviewPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
@@ -1062,11 +1056,7 @@ private fun ActionEditorBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 RepeatRule.entries.forEach { r ->
-                    FilterChip(
-                        selected = repeat == r,
-                        onClick = { repeat = r },
-                        label = { Text(r.label) },
-                    )
+                    FilterChip(selected = repeat == r, onClick = { repeat = r }, label = { Text(r.label) })
                 }
             }
 
@@ -1076,11 +1066,7 @@ private fun ActionEditorBottomSheet(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FilterChip(
-                        selected = selectedNote == null,
-                        onClick = { selectedNote = null },
-                        label = { Text("None") },
-                    )
+                    FilterChip(selected = selectedNote == null, onClick = { selectedNote = null }, label = { Text("None") })
                     availableNotes.take(6).forEach { note ->
                         FilterChip(
                             selected = selectedNote?.id == note.id,
@@ -1096,10 +1082,7 @@ private fun ActionEditorBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                ) { Text("Cancel") }
+                TextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Cancel") }
                 Button(
                     onClick = {
                         if (title.trim().isBlank()) {
@@ -1124,12 +1107,9 @@ private fun ActionEditorBottomSheet(
                             )
                         }
                     },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("action_editor_save_button"),
-                ) {
-                    Text(if (existing == null) "Save" else "Update")
-                }
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.weight(1f).testTag("action_editor_save_button"),
+                ) { Text(if (existing == null) "Save" else "Update") }
             }
             Spacer(modifier = Modifier.height(16.dp))
         }

@@ -24,6 +24,9 @@ data class MaxSemanticColors(
     val recording: Color,
     val border: Color,
     val textDisabled: Color,
+    val summaryTint: Color,
+    val onSummaryTint: Color,
+    val waveformInactive: Color,
 )
 
 @Immutable
@@ -47,6 +50,9 @@ private val LightSemanticColors = MaxSemanticColors(
     recording = StatusRecordingLight,
     border = MaxLightOutlineVariant,
     textDisabled = MaxLightTextDisabled,
+    summaryTint = SummaryMintLight,
+    onSummaryTint = SummaryOnMint,
+    waveformInactive = WaveformInactiveLight,
 )
 
 private val DarkSemanticColors = MaxSemanticColors(
@@ -57,6 +63,9 @@ private val DarkSemanticColors = MaxSemanticColors(
     recording = StatusRecordingDark,
     border = MaxDarkOutlineVariant,
     textDisabled = MaxDarkTextDisabled,
+    summaryTint = SummaryMintDark,
+    onSummaryTint = SummaryOnMint,
+    waveformInactive = WaveformInactiveDark,
 )
 
 val LocalMaxSemanticColors = staticCompositionLocalOf { DarkSemanticColors }
@@ -136,11 +145,11 @@ fun buildMaxColorScheme(
 }
 
 val MaxShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+    extraSmall = RoundedCornerShape(2.dp),
+    small = RoundedCornerShape(4.dp),
+    medium = RoundedCornerShape(4.dp),
+    large = RoundedCornerShape(6.dp),
+    extraLarge = RoundedCornerShape(10.dp),
 )
 
 @Composable

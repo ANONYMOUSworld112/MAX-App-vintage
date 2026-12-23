@@ -22,7 +22,9 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -122,9 +124,9 @@ fun MaxAppRoot(
             onSelectPalette = { paletteId ->
                 scope.launch { container.preferencesRepository.setThemePaletteId(paletteId) }
             },
-            onComplete = { ageConfirmed, aiEnabled, oemDone ->
+            onComplete = { aiEnabled, oemDone ->
                 scope.launch {
-                    container.preferencesRepository.completeOnboarding(ageConfirmed, aiEnabled, oemDone)
+                    container.preferencesRepository.completeOnboarding(aiEnabled, oemDone)
                 }
             }
         )
@@ -139,6 +141,8 @@ fun MaxAppRoot(
     var focusPreselectLinkType by remember { mutableStateOf<String?>(null) }
     var focusPreselectLinkId by remember { mutableStateOf<String?>(null) }
     var alarmHealth by remember { mutableStateOf(AlarmHealthMonitor.inspect(context)) }
+    var backupStatusText by remember { mutableStateOf<String?>(null) }
+    var isBackupBusy by remember { mutableStateOf(false) }
     val assistantViewModel: AssistantViewModel = viewModel(
         factory = AssistantViewModel.factory(
             assistantRepo = container.assistantRepository,
@@ -479,11 +483,23 @@ fun MaxAppRoot(
                 ) {
                     FloatingActionButton(
                         onClick = { launchQuickCapture() },
+                        shape = androidx.compose.foundation.shape.CircleShape,
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.testTag("fab_quick_capture"),
+                        elevation = FloatingActionButtonDefaults.elevation(
+                            defaultElevation = 0.dp,
+                            pressedElevation = 0.dp,
+                        ),
+                        modifier = Modifier
+                            .padding(end = 4.dp, bottom = 2.dp)
+                            .size(64.dp)
+                            .testTag("fab_quick_capture"),
                     ) {
-                        Icon(Icons.Rounded.Mic, contentDescription = "Quick voice capture")
+                        Icon(
+                            Icons.Rounded.Mic,
+                            contentDescription = "Quick voice capture",
+                            modifier = Modifier.size(28.dp),
+                        )
                     }
                 }
             },
@@ -525,6 +541,8 @@ fun MaxAppRoot(
                             openClientsCount = allClients.count { it.status != "CLOSED" },
                             briefingText = hubUiState.briefingText,
                             isBriefingLoading = hubUiState.isLoading,
+                            replyLanguage = prefs.replyLanguage,
+                            ttsSpeechRate = prefs.ttsSpeechRate,
                             weeklyStats = weeklyStats,
                             onOpenFocus = {
                                 focusPreselectLinkType = null
@@ -799,12 +817,58 @@ fun MaxAppRoot(
                             onBiometricAppLockChange = { enabled ->
                                 scope.launch { container.preferencesRepository.setBiometricAppLockEnabled(enabled) }
                             },
+                            onAutoPersonalityAccentChange = { enabled ->
+                                scope.launch { container.preferencesRepository.setAutoPersonalityAccent(enabled) }
+                            },
+                            suggestedBackupFileName = remember { container.backupRepository.suggestedFileName() },
+                            backupStatusText = backupStatusText,
+                            isBackupBusy = isBackupBusy,
+                            onExportBackup = { uri ->
+                                scope.launch {
+                                    isBackupBusy = true
+                                    backupStatusText = "Exporting backup…"
+                                    container.backupRepository.exportToUri(uri)
+                                        .onSuccess { s ->
+                                            val msg = "Exported ${s.notesCount} notes, ${s.actionsCount} tasks, ${s.memoriesCount} memories."
+                                            backupStatusText = msg
+                                            snackbarHostState.showSnackbar(msg)
+                                        }
+                                        .onFailure { err ->
+                                            val msg = "Export failed: ${err.message ?: "unknown error"}"
+                                            backupStatusText = msg
+                                            snackbarHostState.showSnackbar(msg)
+                                        }
+                                    isBackupBusy = false
+                                }
+                            },
+                            onImportBackup = { uri ->
+                                scope.launch {
+                                    isBackupBusy = true
+                                    backupStatusText = "Restoring backup…"
+                                    container.backupRepository.importFromUri(uri)
+                                        .onSuccess { s ->
+                                            val msg = "Restored ${s.notesCount} notes, ${s.actionsCount} tasks, ${s.memoriesCount} memories."
+                                            backupStatusText = msg
+                                            snackbarHostState.showSnackbar(msg)
+                                        }
+                                        .onFailure { err ->
+                                            val msg = "Restore failed: ${err.message ?: "invalid file"}"
+                                            backupStatusText = msg
+                                            snackbarHostState.showSnackbar(msg)
+                                        }
+                                    isBackupBusy = false
+                                }
+                            },
                             onBack = { currentRoute = ROUTE_HOME },
                         )
 
                         ROUTE_APPEARANCE -> AppearanceScreen(
                             currentThemeMode = prefs.themeMode,
                             currentPaletteId = prefs.themePaletteId,
+                            autoPersonalityAccent = prefs.autoPersonalityAccent,
+                            onToggleAutoPersonalityAccent = { enabled ->
+                                scope.launch { container.preferencesRepository.setAutoPersonalityAccent(enabled) }
+                            },
                             onApply = { mode, paletteId ->
                                 val paletteName = MaxColorPalette.fromId(paletteId).displayName
                                 scope.launch {

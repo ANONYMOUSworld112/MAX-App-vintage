@@ -95,11 +95,13 @@ fun MaxHubTab(
     val context = LocalContext.current
 
     Column(modifier = modifier.fillMaxSize()) {
+        val cs = MaterialTheme.colorScheme
+        val sem = com.example.ui.theme.MaxThemeDefaults.semanticColors
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(horizontal = 22.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val sections = listOf(
@@ -109,13 +111,37 @@ fun MaxHubTab(
                 3 to ("Founder" to Icons.Rounded.WorkOutline),
             )
             sections.forEach { (idx, pair) ->
-                FilterChip(
-                    selected = sectionIndex == idx,
+                val selected = sectionIndex == idx
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = if (selected) cs.onSurface else cs.background,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (selected) cs.onSurface else sem.border,
+                    ),
                     onClick = { sectionIndex = idx },
-                    leadingIcon = { Icon(pair.second, null, modifier = Modifier.size(16.dp)) },
-                    label = { Text(pair.first) },
-                    modifier = Modifier.testTag("hub_section_$idx"),
-                )
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("hub_section_$idx"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    ) {
+                        Icon(
+                            pair.second,
+                            contentDescription = null,
+                            tint = if (selected) cs.background else cs.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = pair.first,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) cs.background else cs.onSurface,
+                        )
+                    }
+                }
             }
             AssistChip(
                 onClick = onOpenMemoryManager,

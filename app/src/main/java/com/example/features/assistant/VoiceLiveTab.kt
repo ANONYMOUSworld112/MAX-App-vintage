@@ -125,7 +125,7 @@ fun VoiceLiveTab(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 22.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Surface(
@@ -178,6 +178,7 @@ fun VoiceLiveTab(
             if (isActive || isConnecting) {
                 Button(
                     onClick = onStopVoice,
+                    shape = MaterialTheme.shapes.small,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier
                         .height(48.dp)
@@ -197,6 +198,7 @@ fun VoiceLiveTab(
                         if (granted) onStartVoice()
                         else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     },
+                    shape = MaterialTheme.shapes.small,
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("voice_start_button"),
@@ -210,11 +212,12 @@ fun VoiceLiveTab(
 
         if (state.isSavingSummary) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = MaterialTheme.shapes.small,
                 color = MaterialTheme.colorScheme.primaryContainer,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = 22.dp),
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),
@@ -239,10 +242,10 @@ fun VoiceLiveTab(
         if (!state.isSavingSummary && !state.lastSavedNoteId.isNullOrBlank()) {
             MaxCard(
                 modifier = Modifier
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 22.dp)
                     .testTag("voice_saved_summary_card"),
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                borderColor = MaterialTheme.colorScheme.secondary,
                 onClick = { onOpenSavedNote(state.lastSavedNoteId) },
             ) {
                 Text(

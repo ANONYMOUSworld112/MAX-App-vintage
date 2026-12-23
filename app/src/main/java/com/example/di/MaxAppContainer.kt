@@ -7,6 +7,7 @@ import com.example.core.datastore.MaxPreferencesRepository
 import com.example.core.memory.MaxMemoryEngine
 import com.example.data.repository.ActionRepository
 import com.example.data.repository.AiGatewayRepository
+import com.example.data.repository.BackupRepository
 import com.example.data.repository.ExportRepository
 import com.example.data.repository.FocusRepository
 import com.example.data.repository.MaxAssistantRepository
@@ -63,5 +64,13 @@ class MaxAppContainer(context: Context) {
 
     val focusRepository: FocusRepository by lazy {
         FocusRepository(focusSessionDao = database.focusSessionDao())
+    }
+
+    val backupRepository: BackupRepository by lazy {
+        BackupRepository(
+            context = appContext,
+            database = database,
+            preferencesRepository = preferencesRepository,
+        )
     }
 }

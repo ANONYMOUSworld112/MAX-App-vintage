@@ -39,6 +39,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -67,6 +68,7 @@ import com.example.core.design.MaxCard
 import com.example.core.memory.DecryptedMemory
 import com.example.domain.personality.PersonalityRegistry
 import com.example.ui.theme.MaxMonoLabel
+import com.example.ui.theme.MaxThemeDefaults
 
 @Composable
 fun MemoryManagementScreen(
@@ -125,49 +127,88 @@ fun MemoryManagementScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 760.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+                    .widthIn(max = 720.dp),
+                contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 28.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Header
+                // Editorial header
                 item(key = "mem_header") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            IconButton(
-                                onClick = onBack,
-                                modifier = Modifier.testTag("memory_back_button"),
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                            }
-                            Column {
-                                Text(
-                                    text = "Memory Manager",
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = "STRICT PER-PERSONALITY ISOLATION",
-                                    style = MaxMonoLabel,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
+                    val cs = MaterialTheme.colorScheme
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "Memory",
+                                style = MaterialTheme.typography.displayMedium.copy(
+                                    fontSize = androidx.compose.ui.unit.TextUnit(40f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                    lineHeight = androidx.compose.ui.unit.TextUnit(41f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                    letterSpacing = androidx.compose.ui.unit.TextUnit(-1.2f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                ),
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = cs.primary,
+                                    onClick = { showNewProfileDialog = true },
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("memory_new_profile_button"),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                    ) {
+                                        Text(
+                                            text = "New",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = cs.onPrimary,
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = cs.background,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, cs.onSurface),
+                                    onClick = onBack,
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("memory_back_button"),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                    ) {
+                                        Text(
+                                            text = "Back",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = cs.onSurface,
+                                        )
+                                    }
+                                }
                             }
                         }
-                        AssistChip(
-                            onClick = { showNewProfileDialog = true },
-                            leadingIcon = { Icon(Icons.Rounded.PersonAdd, null, modifier = Modifier.size(16.dp)) },
-                            label = { Text("New") },
-                            modifier = Modifier.testTag("memory_new_profile_button"),
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "STRICT PER-PERSONALITY ISOLATION",
+                            style = MaxMonoLabel,
+                            color = cs.primary,
                         )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        HorizontalDivider(thickness = 1.dp, color = cs.onSurface)
                     }
                 }
 
-                // Profile Selector Strip
+                // Profile Selector Strip with accent dots
                 item(key = "profile_strip") {
+                    val cs = MaterialTheme.colorScheme
+                    val sem = MaxThemeDefaults.semanticColors
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -175,20 +216,68 @@ fun MemoryManagementScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         profiles.forEach { profile ->
-                            FilterChip(
-                                selected = state.selectedProfileId == profile.id,
+                            val selected = state.selectedProfileId == profile.id
+                            val dot = com.example.ui.theme.MaxColorPalette.forProfile(profile.id).dark.primary
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = if (selected) cs.onSurface else cs.background,
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    if (selected) cs.onSurface else sem.border,
+                                ),
                                 onClick = { viewModel.selectProfile(profile.id) },
-                                label = { Text(profile.displayName.removePrefix("MAX ").trim()) },
-                                modifier = Modifier.testTag("memory_tab_${profile.id.lowercase()}"),
-                            )
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("memory_tab_${profile.id.lowercase()}"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .background(dot, androidx.compose.foundation.shape.CircleShape),
+                                    )
+                                    Text(
+                                        text = profile.displayName.removePrefix("MAX ").trim(),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) cs.background else cs.onSurface,
+                                    )
+                                }
+                            }
                         }
-                        FilterChip(
-                            selected = isSharedTab,
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = if (isSharedTab) cs.onSurface else cs.background,
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (isSharedTab) cs.onSurface else sem.border,
+                            ),
                             onClick = { viewModel.selectProfile(PersonalityRegistry.PROFILE_SHARED_GLOBAL) },
-                            leadingIcon = { Icon(Icons.Rounded.Public, null, modifier = Modifier.size(16.dp)) },
-                            label = { Text("Shared Global") },
-                            modifier = Modifier.testTag("memory_tab_shared_global"),
-                        )
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("memory_tab_shared_global"),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Public,
+                                    contentDescription = null,
+                                    tint = if (isSharedTab) cs.background else cs.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "Shared",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (isSharedTab) cs.background else cs.onSurface,
+                                )
+                            }
+                        }
                     }
                 }
 

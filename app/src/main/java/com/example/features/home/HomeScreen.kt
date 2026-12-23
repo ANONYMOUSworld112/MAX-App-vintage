@@ -2,6 +2,7 @@ package com.example.features.home
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -21,22 +22,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddTask
-import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.WbSunny
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,33 +39,40 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.core.common.TimeFormatters
+import com.example.core.datastore.ReplyLanguage
 import com.example.core.datastore.WorkspaceMode
 import com.example.core.design.AlarmHealthBanner
-import com.example.core.design.MaxCard
-import com.example.core.design.MaxIconButton
-import com.example.core.design.MaxPrimaryButton
-import com.example.core.design.MaxSecondaryButton
-import com.example.core.design.MaxSectionHeader
-import com.example.core.design.StatusPill
+import com.example.core.design.WaveformCanvas
+import com.example.core.notifications.MaxAlertTtsPlayer
 import com.example.data.repository.WeeklyProgressStats
 import com.example.domain.models.ActionItem
 import com.example.domain.models.AlarmHealthStatus
+import com.example.domain.models.Priority
 import com.example.domain.models.VaultNote
 import com.example.features.focus.WeeklyProgressCard
+import com.example.ui.theme.MaxColorPalette
 import com.example.ui.theme.MaxMonoLabel
 import com.example.ui.theme.MaxThemeDefaults
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun HomeScreen(
@@ -85,6 +87,8 @@ fun HomeScreen(
     openClientsCount: Int = 0,
     briefingText: String? = null,
     isBriefingLoading: Boolean = false,
+    replyLanguage: ReplyLanguage = ReplyLanguage.ENGLISH,
+    ttsSpeechRate: Float = 1.0f,
     weeklyStats: WeeklyProgressStats? = null,
     onOpenFocus: () -> Unit = {},
     onSelectWorkspace: (WorkspaceMode) -> Unit = {},
@@ -100,146 +104,177 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val nowMs = remember { System.currentTimeMillis() }
     val startToday = remember(nowMs) { TimeFormatters.startOfDayMs(nowMs) }
     val endToday = remember(nowMs) { TimeFormatters.endOfDayMs(nowMs) }
     val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
-    val isEvening = hour >= 18
+    var briefingEvening by remember { mutableStateOf(hour >= 18) }
+    var isSpeakingBriefing by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (isSpeakingBriefing) {
+                MaxAlertTtsPlayer.stopTts()
+            }
+        }
+    }
+
+    val editorialDate = remember(nowMs) {
+        SimpleDateFormat("EEEE d MMMM", Locale.getDefault()).format(Date(nowMs))
+    }
 
     val overdueActions = remember(actions, startToday) {
         actions.filter { !it.isCompleted && it.dueAtMs != null && it.dueAtMs < startToday }
+            .sortedBy { it.dueAtMs ?: Long.MAX_VALUE }
     }
     val todayActions = remember(actions, startToday, endToday) {
         actions.filter { !it.isCompleted && (it.dueAtMs == null || it.dueAtMs in startToday..endToday) }
-            .take(5)
+            .sortedBy { it.dueAtMs ?: Long.MAX_VALUE }
     }
-    val recentNotes = remember(notes) { notes.take(4) }
+    val focusList = remember(todayActions, overdueActions) {
+        (todayActions.take(3) + overdueActions.take(2)).distinctBy { it.id }.take(4)
+    }
+    val recentNotes = remember(notes) { notes.take(3) }
+
     val greeting = when {
         hour < 12 -> "Good morning"
         hour < 17 -> "Good afternoon"
         else -> "Good evening"
     }
-    val semantics = MaxThemeDefaults.semanticColors
+
+    val heroHeadline = remember(todayActions, overdueActions, dueStudyCount) {
+        val nextTimed = todayActions.firstOrNull { it.dueAtMs != null }
+        when {
+            nextTimed != null -> "${nextTimed.title.trimEnd('.')} at ${TimeFormatters.formatTime(nextTimed.dueAtMs!!)}."
+            todayActions.isNotEmpty() -> "${todayActions.first().title.trimEnd('.')}."
+            overdueActions.isNotEmpty() -> "${overdueActions.size} slipped from yesterday."
+            dueStudyCount > 0 -> "$dueStudyCount study card${if (dueStudyCount == 1) "" else "s"} ready."
+            else -> "Clear slate today."
+        }
+    }
+
+    val cs = MaterialTheme.colorScheme
+    val sem = MaxThemeDefaults.semanticColors
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(cs.background),
         contentAlignment = Alignment.TopCenter,
     ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 760.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 104.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .widthIn(max = 720.dp),
+            contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 28.dp, bottom = 104.dp),
         ) {
-            // Header: MAX wordmark + greeting + date + Settings button
-            item(key = "header", contentType = "header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            // Quiet top date header + bone-white full-width rule
+            item(key = "header") {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "MAX, $editorialDate",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 13.sp,
+                                lineHeight = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.testTag("home_settings_button"),
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "Settings",
+                                tint = cs.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.GraphicEq,
-                                        contentDescription = "MAX logo",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(13.dp),
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "MAX · ${TimeFormatters.formatShortDate(nowMs)}",
-                                style = MaxMonoLabel,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Text(
-                            text = greeting,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
                     }
-                    MaxIconButton(
-                        icon = Icons.Rounded.Settings,
-                        contentDescription = "Settings",
-                        onClick = onOpenSettings,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("home_settings_button"),
+                    Spacer(modifier = Modifier.height(6.dp))
+                    HorizontalDivider(thickness = 1.dp, color = cs.onSurface)
+                }
+            }
+
+            // Greeting + bold editorial hero headline
+            item(key = "hero") {
+                Column(modifier = Modifier.padding(top = 18.dp, bottom = 18.dp)) {
+                    Text(
+                        text = greeting,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 15.sp,
+                            lineHeight = 19.sp,
+                            fontWeight = FontWeight.Normal,
+                        ),
+                        color = cs.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = heroHeadline,
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontSize = 48.sp,
+                            lineHeight = 49.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-1.44).sp,
+                        ),
+                        color = cs.onSurface,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
 
-            // Active workspace / personality selector strip
-            item(key = "workspace_switcher", contentType = "switcher") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    WorkspaceMode.entries.forEach { mode ->
-                        val selected = activeWorkspace == mode
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onSelectWorkspace(mode) },
-                            label = { Text(mode.label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                selectedLabelColor = MaterialTheme.colorScheme.primary,
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selected,
-                                borderColor = semantics.border,
-                                selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                            ),
-                            modifier = Modifier.testTag("home_workspace_${mode.name.lowercase()}"),
+            // Borderless 3-column big-number stat strip
+            item(key = "metrics") {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 22.dp),
+                        horizontalArrangement = Arrangement.spacedBy(28.dp),
+                    ) {
+                        EditorialStat(
+                            value = "${todayActions.size}",
+                            label = "Due today",
+                            accent = false,
+                            modifier = Modifier
+                                .clickable { onOpenActions() }
+                                .testTag("home_stat_due"),
+                        )
+                        EditorialStat(
+                            value = "$completedTodayCount",
+                            label = "Completed",
+                            accent = false,
+                            modifier = Modifier
+                                .clickable { onOpenActions() }
+                                .testTag("home_stat_completed"),
+                        )
+                        EditorialStat(
+                            value = "${overdueActions.size}",
+                            label = "Slipped",
+                            accent = overdueActions.isNotEmpty(),
+                            modifier = Modifier
+                                .clickable { onOpenActions() }
+                                .testTag("home_stat_slipped"),
                         )
                     }
-                    FilterChip(
-                        selected = false,
-                        onClick = onOpenMemoryManager,
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Psychology,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        },
-                        label = { Text("Memories") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = false,
-                            borderColor = semantics.border,
-                        ),
-                        modifier = Modifier.testTag("home_open_memory_manager"),
-                    )
+                    HorizontalDivider(thickness = 1.dp, color = sem.border)
                 }
             }
 
             if (!alarmHealth.allCriticalReady) {
-                item(key = "alarm_health", contentType = "banner") {
+                item(key = "alarm_health") {
+                    Spacer(modifier = Modifier.height(14.dp))
                     AlarmHealthBanner(
                         health = alarmHealth,
                         onFixClick = onOpenSettings,
@@ -248,147 +283,346 @@ fun HomeScreen(
                 }
             }
 
-            // Today's Overview strip
-            item(key = "todays_overview", contentType = "overview") {
-                MaxCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+            // Flat hairline-separated action rows
+            if (focusList.isEmpty()) {
+                item(key = "actions_empty") {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenActions() }
+                            .padding(vertical = 20.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(
-                            text = "Today's overview",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = "${notes.size} notes · $dueStudyCount study · $openClientsCount clients",
-                            style = MaxMonoLabel,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "All clear for today",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = cs.onSurface,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Tap to add a reminder or record a voice note",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(thickness = 1.dp, color = sem.border)
+                }
+            } else {
+                items(
+                    items = focusList,
+                    key = { "action_${it.id}" },
+                ) { action ->
+                    val isSlipped = action.dueAtMs != null && action.dueAtMs < startToday && !action.isCompleted
+                    EditorialActionRow(
+                        action = action,
+                        isSlipped = isSlipped,
+                        onToggleComplete = { onToggleActionComplete(action) },
+                        onClick = {
+                            val src = action.sourceNoteId
+                            if (src != null && !action.sourceNoteDeleted) onOpenNote(src)
+                            else onOpenActions()
+                        },
+                    )
+                    HorizontalDivider(thickness = 1.dp, color = sem.border)
+                }
+            }
+
+            // Compact Morning/Evening briefing row with solid accent Brief me button & voice readout
+            item(key = "briefing") {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        OverviewMetric(
-                            label = "Due today",
-                            value = "${todayActions.size}",
-                            highlight = false,
-                            modifier = Modifier.weight(1f),
-                        )
-                        OverviewMetric(
-                            label = "Completed",
-                            value = "$completedTodayCount",
-                            highlight = completedTodayCount > 0,
-                            modifier = Modifier.weight(1f),
-                        )
-                        OverviewMetric(
-                            label = "Slipped",
-                            value = "${overdueActions.size}",
-                            highlight = false,
-                            isWarning = overdueActions.isNotEmpty(),
-                            modifier = Modifier.weight(1f),
-                        )
-                        OverviewMetric(
-                            label = "To review",
-                            value = "${pendingSuggestionsCount + unprocessedCount}",
-                            highlight = false,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = if (briefingEvening) "Evening briefing" else "Morning briefing",
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = 16.sp,
+                                    lineHeight = 20.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = cs.onSurface,
+                            )
+                            Text(
+                                text = "${activeWorkspace.label} · Tasks, revisions, follow-ups",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 13.sp,
+                                    lineHeight = 16.sp,
+                                ),
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Button(
+                            onClick = { onGenerateBriefing(briefingEvening) },
+                            enabled = !isBriefingLoading,
+                            shape = MaterialTheme.shapes.small,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = cs.primary,
+                                contentColor = cs.onPrimary,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("home_generate_briefing"),
+                        ) {
+                            Text(
+                                text = if (isBriefingLoading) "Thinking…" else "Brief me",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                maxLines = 1,
+                            )
+                        }
                     }
 
-                    if (overdueActions.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
-                        val firstSlipped = overdueActions.first()
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = semantics.warningContainer,
-                            border = BorderStroke(1.dp, semantics.warning.copy(alpha = 0.35f)),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(false to "Morning", true to "Evening").forEach { (isEve, label) ->
+                            val selected = briefingEvening == isEve
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = if (selected) cs.surfaceContainerHigh else cs.background,
+                                border = BorderStroke(1.dp, if (selected) cs.onSurface else sem.border),
+                                onClick = { briefingEvening = isEve },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("home_briefing_${label.lowercase()}"),
                             ) {
-                                Text(
-                                    text = "Slipped: ${firstSlipped.title}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                TextButton(onClick = { onRescheduleTomorrow(firstSlipped) }) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                ) {
                                     Text(
-                                        text = "Tomorrow",
-                                        color = semantics.warning,
+                                        text = label,
                                         style = MaterialTheme.typography.labelMedium,
+                                        color = if (selected) cs.onSurface else cs.onSurfaceVariant,
                                     )
                                 }
+                            }
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = cs.background,
+                            border = BorderStroke(1.dp, sem.border),
+                            onClick = onOpenActions,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("home_quick_reminder"),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.NotificationsActive,
+                                    contentDescription = "Add reminder",
+                                    tint = cs.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "Remind",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = cs.onSurface,
+                                )
+                            }
+                        }
+                    }
+
+                    if (!briefingText.isNullOrBlank()) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = cs.surfaceContainerLow,
+                            border = BorderStroke(1.dp, sem.border),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 16.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = briefingText,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = cs.onSurface,
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = if (isSpeakingBriefing) cs.primary else cs.background,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (isSpeakingBriefing) cs.primary else cs.onSurface,
+                                        ),
+                                        onClick = {
+                                            if (isSpeakingBriefing) {
+                                                MaxAlertTtsPlayer.stopTts()
+                                                isSpeakingBriefing = false
+                                            } else {
+                                                isSpeakingBriefing = true
+                                                MaxAlertTtsPlayer.speakOnce(
+                                                    context = context,
+                                                    text = briefingText,
+                                                    language = replyLanguage,
+                                                    speechRate = ttsSpeechRate,
+                                                    usageAlarm = false,
+                                                    onComplete = { isSpeakingBriefing = false },
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("home_briefing_speak"),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.padding(horizontal = 12.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isSpeakingBriefing) Icons.Rounded.Stop else Icons.Rounded.VolumeUp,
+                                                contentDescription = if (isSpeakingBriefing) "Stop reading" else "Read aloud",
+                                                tint = if (isSpeakingBriefing) cs.onPrimary else cs.onSurface,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Text(
+                                                text = if (isSpeakingBriefing) "Stop" else "Read aloud",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (isSpeakingBriefing) cs.onPrimary else cs.onSurface,
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = cs.background,
+                                        border = BorderStroke(1.dp, sem.border),
+                                        onClick = onOpenAssistant,
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("home_briefing_ask_max"),
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 12.dp),
+                                        ) {
+                                            Text(
+                                                text = "Follow up in AI",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = cs.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = sem.border)
+                }
+            }
+
+            // Quiet workspace & memory switcher strip with personality accent dots
+            item(key = "workspaces") {
+                Column(modifier = Modifier.padding(top = 20.dp, bottom = 8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        WorkspaceMode.entries.forEach { mode ->
+                            val selected = activeWorkspace == mode
+                            val accentDot = MaxColorPalette.forProfile(mode.name).dark.primary
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = if (selected) cs.onSurface else cs.background,
+                                border = BorderStroke(1.dp, if (selected) cs.onSurface else sem.border),
+                                onClick = { onSelectWorkspace(mode) },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("home_workspace_${mode.name.lowercase()}"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .background(accentDot, CircleShape),
+                                    )
+                                    Text(
+                                        text = mode.label,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        ),
+                                        color = if (selected) cs.background else cs.onSurface,
+                                    )
+                                }
+                            }
+                        }
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = cs.background,
+                            border = BorderStroke(1.dp, sem.border),
+                            onClick = onOpenMemoryManager,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("home_open_memory_manager"),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Psychology,
+                                    contentDescription = null,
+                                    tint = cs.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "Memories",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = cs.onSurface,
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Quick Actions row
-            item(key = "quick_actions", contentType = "quick_actions") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Quick actions",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        QuickActionTile(
-                            icon = Icons.Rounded.Mic,
-                            label = "Capture",
-                            primary = true,
-                            onClick = onQuickCapture,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("home_quick_capture_card"),
-                        )
-                        QuickActionTile(
-                            icon = Icons.Rounded.AutoAwesome,
-                            label = "Ask MAX",
-                            primary = false,
-                            onClick = onOpenAssistant,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("home_open_ai_hub"),
-                        )
-                        QuickActionTile(
-                            icon = Icons.Rounded.AddTask,
-                            label = "Add task",
-                            primary = false,
-                            onClick = onOpenActions,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("home_quick_add_task"),
-                        )
-                        QuickActionTile(
-                            icon = Icons.Rounded.FolderOpen,
-                            label = "Vault",
-                            primary = false,
-                            onClick = onOpenVault,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("home_quick_open_vault"),
-                        )
-                    }
-                }
-            }
-
+            // Secondary quiet metrics / Focus progress card
             if (weeklyStats != null) {
-                item(key = "weekly_progress", contentType = "progress") {
+                item(key = "weekly_progress") {
+                    Spacer(modifier = Modifier.height(12.dp))
                     WeeklyProgressCard(
                         stats = weeklyStats,
                         onStartFocus = onOpenFocus,
@@ -396,194 +630,142 @@ fun HomeScreen(
                 }
             }
 
-            // Consolidated AI Briefing Card
-            item(key = "ai_briefing", contentType = "briefing") {
-                MaxCard(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
-                ) {
+            // Slipped quick reschedule hint
+            if (overdueActions.isNotEmpty()) {
+                item(key = "slipped_hint") {
+                    val firstSlipped = overdueActions.first()
+                    Spacer(modifier = Modifier.height(12.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, cs.primary.copy(alpha = 0.5f), MaterialTheme.shapes.small)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(32.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = if (isEvening) Icons.Rounded.NightsStay else Icons.Rounded.WbSunny,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                            Column {
-                                Text(
-                                    text = if (isEvening) "Evening AI briefing" else "Morning AI briefing",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    text = "${activeWorkspace.label} context",
-                                    style = MaxMonoLabel,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                        Text(
+                            text = "Slipped: ${firstSlipped.title}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { onRescheduleTomorrow(firstSlipped) }) {
+                            Text("Tomorrow", color = cs.primary)
                         }
                     }
-                    if (!briefingText.isNullOrBlank()) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = briefingText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    } else {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = "Generate a concise briefing from your active tasks, study revisions, and client follow-ups.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MaxPrimaryButton(
-                            text = if (isBriefingLoading) "Thinking…" else "Brief me",
-                            onClick = { onGenerateBriefing(isEvening) },
-                            enabled = !isBriefingLoading,
-                            icon = Icons.Rounded.AutoAwesome,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("home_generate_briefing"),
-                        )
-                        MaxSecondaryButton(
-                            text = "Open AI",
-                            onClick = onOpenAssistant,
-                            modifier = Modifier.weight(0.85f),
-                        )
-                    }
                 }
             }
 
-            // Continue Where You Left Off: Today's actions
-            item(key = "actions_header", contentType = "section_header") {
-                MaxSectionHeader(
-                    title = "Today's actions",
-                    actionLabel = "See all",
-                    onAction = onOpenActions,
-                )
-            }
-
-            if (todayActions.isEmpty()) {
-                item(key = "actions_empty", contentType = "empty") {
-                    MaxCard {
-                        Text(
-                            text = "You're clear for today. Capture a voice idea or add a reminder in Actions.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            } else {
-                items(
-                    items = todayActions,
-                    key = { "action_${it.id}" },
-                    contentType = { "action_row" },
-                ) { action ->
-                    ActionSummaryRow(
-                        action = action,
-                        onToggleComplete = { onToggleActionComplete(action) },
-                        onOpenSourceNote = {
-                            action.sourceNoteId?.takeIf { !action.sourceNoteDeleted }?.let(onOpenNote)
-                        },
+            // Recent voice ideas (editorial hairline list)
+            item(key = "vault_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 28.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Recent ideas",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = cs.onSurfaceVariant,
                     )
+                    TextButton(onClick = onOpenVault) {
+                        Text("Open Vault", color = cs.onSurface)
+                    }
                 }
-            }
-
-            // Continue Where You Left Off: Recent ideas
-            item(key = "vault_header", contentType = "section_header") {
-                MaxSectionHeader(
-                    title = "Continue where you left off",
-                    actionLabel = "Open Vault",
-                    onAction = onOpenVault,
-                )
+                HorizontalDivider(thickness = 1.dp, color = sem.border)
             }
 
             if (recentNotes.isEmpty()) {
-                item(key = "vault_empty", contentType = "empty") {
-                    MaxCard {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item(key = "vault_empty") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onQuickCapture() }
+                            .padding(vertical = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Your Idea Vault is empty",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                text = "Capture your first voice idea",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = cs.onSurface,
                             )
                             Text(
-                                text = "Record a thought once — MAX preserves the original audio, summarizes key takeaways, and suggests reminders.",
+                                text = "Original audio stays private on this device.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            MaxPrimaryButton(
-                                text = "Record first idea",
-                                onClick = onQuickCapture,
-                                icon = Icons.Rounded.Mic,
-                                modifier = Modifier.testTag("home_empty_record_button"),
+                                color = cs.onSurfaceVariant,
                             )
                         }
                     }
+                    HorizontalDivider(thickness = 1.dp, color = sem.border)
                 }
             } else {
                 items(
                     items = recentNotes,
                     key = { "note_${it.id}" },
-                    contentType = { "note_row" },
                 ) { note ->
-                    MaxCard(
-                        onClick = { onOpenNote(note.id) },
-                        modifier = Modifier.testTag("home_note_card_${note.id}"),
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenNote(note.id) }
+                            .padding(vertical = 14.dp)
+                            .testTag("home_note_card_${note.id}"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = note.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            StatusPill(state = note.state)
-                        }
-                        if (note.tldr.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = note.tldr,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "${TimeFormatters.formatDurationMs(note.durationMs)} · ${TimeFormatters.formatDateTime(note.createdAtMs)}",
-                            style = MaxMonoLabel,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = note.title,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = cs.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (note.durationMs > 0L) {
+                            WaveformCanvas(
+                                samples = note.waveformSamples,
+                                activeColor = sem.waveformInactive,
+                                inactiveColor = sem.waveformInactive,
+                                progressFraction = 1f,
+                                barCountOverride = 32,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(22.dp),
+                            )
+                        }
+                        val metaParts = buildList {
+                            if (note.durationMs > 0L) add(TimeFormatters.formatDurationMs(note.durationMs))
+                            else if (note.launchRoute == "LIVE_VOICE") add("Live voice")
+                            add(TimeFormatters.formatDateTime(note.createdAtMs))
+                            if (note.isPinned) add("pinned")
+                        }
+                        Text(
+                            text = metaParts.joinToString(", "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    HorizontalDivider(thickness = 1.dp, color = sem.border)
+                }
+            }
+
+            if (pendingSuggestionsCount + unprocessedCount > 0 || dueStudyCount > 0 || openClientsCount > 0) {
+                item(key = "quiet_meta_footer") {
+                    Text(
+                        text = "${pendingSuggestionsCount + unprocessedCount} TO REVIEW · $dueStudyCount STUDY · $openClientsCount CLIENTS",
+                        style = MaxMonoLabel,
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(top = 18.dp)
+                            .clickable { onOpenAssistant() },
+                    )
                 }
             }
         }
@@ -591,148 +773,130 @@ fun HomeScreen(
 }
 
 @Composable
-private fun QuickActionTile(
-    icon: ImageVector,
-    label: String,
-    primary: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val cs = MaterialTheme.colorScheme
-    val container = if (primary) cs.primary else cs.surfaceContainerLow
-    val content = if (primary) cs.onPrimary else cs.onSurface
-    val border = if (primary) null else BorderStroke(1.dp, MaxThemeDefaults.semanticColors.border)
-
-    Surface(
-        modifier = modifier
-            .clip(MaterialTheme.shapes.large)
-            .clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.large,
-        color = container,
-        border = border,
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = 14.dp, horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (primary) content else cs.primary,
-                modifier = Modifier.size(22.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = content,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun OverviewMetric(
-    label: String,
+private fun EditorialStat(
     value: String,
-    highlight: Boolean,
-    isWarning: Boolean = false,
+    label: String,
+    accent: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val sem = MaxThemeDefaults.semanticColors
     val cs = MaterialTheme.colorScheme
-    val valueColor = when {
-        isWarning -> sem.warning
-        highlight -> sem.success
-        else -> cs.onSurface
-    }
-    Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.small,
-        color = cs.surfaceContainer,
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.Start,
-        ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleLarge,
-                color = valueColor,
-                maxLines = 1,
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = cs.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+    Column(modifier = modifier) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.displaySmall.copy(
+                fontSize = 34.sp,
+                lineHeight = 42.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            color = if (accent) cs.primary else cs.onSurface,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+            ),
+            color = cs.onSurfaceVariant,
+        )
     }
 }
 
 @Composable
-private fun ActionSummaryRow(
+private fun EditorialActionRow(
     action: ActionItem,
+    isSlipped: Boolean,
     onToggleComplete: () -> Unit,
-    onOpenSourceNote: () -> Unit,
+    onClick: () -> Unit,
 ) {
-    val sem = MaxThemeDefaults.semanticColors
-    MaxCard(onClick = if (action.sourceNoteId != null && !action.sourceNoteDeleted) onOpenSourceNote else null) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(
-                onClick = onToggleComplete,
-                modifier = Modifier.testTag("home_action_toggle_${action.id}"),
-            ) {
-                Icon(
-                    imageVector = if (action.isCompleted) Icons.Rounded.CheckCircle
-                    else Icons.Rounded.RadioButtonUnchecked,
-                    contentDescription = if (action.isCompleted) "Mark incomplete" else "Mark complete",
-                    tint = if (action.isCompleted) sem.success
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+    val cs = MaterialTheme.colorScheme
+    val isUrgentRing = isSlipped || action.priority == Priority.HIGH
+    val subtitle = remember(action, isSlipped) {
+        buildList {
+            if (isSlipped) {
+                add("Slipped from earlier")
+            } else {
+                action.dueAtMs?.let { add(TimeFormatters.formatTime(it)) }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = action.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textDecoration = if (action.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    action.dueAtMs?.let { due ->
-                        Text(
-                            text = TimeFormatters.formatTime(due),
-                            style = MaxMonoLabel,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (action.isAlarmGrade) {
-                        Icon(
-                            imageVector = Icons.Rounded.Alarm,
-                            contentDescription = "Alarm enabled",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                    if (action.sourceNoteDeleted) {
-                        Text(
-                            text = "Original deleted",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+            if (action.subtasks.isNotEmpty()) {
+                val done = action.subtasks.count { it.isDone }
+                add("subtasks $done of ${action.subtasks.size}")
+            }
+            if (action.isAlarmGrade) add("alarm on")
+            if (action.sourceNoteDeleted) add("original deleted")
+        }.joinToString(", ").ifBlank { action.type.label }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = action.title,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 16.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = if (action.isCompleted) cs.onSurfaceVariant else cs.onSurface,
+                textDecoration = if (action.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 13.sp,
+                    lineHeight = 16.sp,
+                ),
+                color = if (isSlipped) cs.primary else cs.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        // Right-aligned circular stroke checkbox (22dp ring inside 48dp touch target)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onToggleComplete)
+                .testTag("home_action_toggle_${action.id}"),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(22.dp)
+                    .background(
+                        color = if (action.isCompleted) cs.primary else cs.background,
+                        shape = CircleShape,
+                    )
+                    .border(
+                        width = 2.dp,
+                        color = when {
+                            action.isCompleted -> cs.primary
+                            isUrgentRing -> cs.primary
+                            else -> cs.onSurfaceVariant
+                        },
+                        shape = CircleShape,
+                    ),
+            ) {
+                if (action.isCompleted) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Completed",
+                        tint = cs.onPrimary,
+                        modifier = Modifier.size(14.dp),
+                    )
                 }
             }
         }

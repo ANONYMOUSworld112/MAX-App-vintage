@@ -2,12 +2,14 @@ package com.example.features.alarm
 
 import android.app.NotificationManager
 import android.content.Context
+import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,20 +25,20 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,32 +47,34 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.MaxApplication
 import com.example.core.common.MaxConstants
 import com.example.core.common.TimeFormatters
 import com.example.core.datastore.NotificationAlertMode
-import com.example.core.design.MaxCard
 import com.example.core.notifications.MaxAlertTtsPlayer
 import com.example.domain.models.ActionItem
 import com.example.domain.models.DismissChallenge
 import com.example.domain.models.ReminderAlertMode
 import com.example.domain.models.VaultNote
 import com.example.services.audio_playback.AudioPlaybackService
-import com.example.ui.theme.MaxMonoLabel
-import com.example.ui.theme.MaxMonoTimer
 import com.example.ui.theme.MaxTheme
-import android.media.RingtoneManager
 import kotlinx.coroutines.launch
 
 /**
- * Full-screen alarm activity displaying reminder title, due time,
- * Hear the idea (bounded clip playback returning to Done/Snooze), and Done/Snooze controls.
+ * Full-bleed editorial alarm screen displaying the alarm time, reminder title,
+ * optional voice note clip playback ("Hear the idea"), and Done / Snooze controls.
  */
 class AlarmActivity : ComponentActivity() {
     private var currentAlarmId: String = ""
@@ -176,6 +180,7 @@ class AlarmActivity : ComponentActivity() {
             }
 
             MaxTheme(darkTheme = true) {
+                val cs = MaterialTheme.colorScheme
                 val title = actionItem?.title ?: if (actionId == "max_diagnostic_test_alarm") {
                     "MAX Diagnostic Test Alarm"
                 } else {
@@ -185,6 +190,14 @@ class AlarmActivity : ComponentActivity() {
                 val sourceNoteDeleted = actionItem?.sourceNoteDeleted == true
                 val hasClip = linkedNote != null && !sourceNoteDeleted
                 val isPlayingClip = playback.isPlaying && playback.noteId == linkedNote?.id
+                val readingAloud = activeMode == NotificationAlertMode.SPEAK ||
+                    activeMode == NotificationAlertMode.SOUND_AND_SPEAK
+                val statusSubtitle = when {
+                    sourceNoteDeleted -> "Rings until you finish. Original voice note was removed."
+                    readingAloud -> "Reading aloud. Rings until you finish."
+                    else -> "Rings until you finish."
+                }
+                val buttonShape = RoundedCornerShape(4.dp)
 
                 LaunchedEffect(isPlayingClip) {
                     if (isPlayingClip) {
@@ -194,159 +207,236 @@ class AlarmActivity : ComponentActivity() {
                     }
                 }
 
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .padding(horizontal = 24.dp, vertical = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .background(cs.primary)
+                        .windowInsetsPadding(WindowInsets.safeDrawing),
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(64.dp),
+                    // Rotated vertical brand wordmark along the right edge
+                    Text(
+                        text = "MAX",
+                        fontSize = 150.sp,
+                        lineHeight = 150.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-6).sp,
+                        color = cs.onPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 30.dp)
+                            .layout { measurable, constraints ->
+                                val placeable = measurable.measure(
+                                    constraints.copy(
+                                        maxWidth = Int.MAX_VALUE,
+                                        maxHeight = Int.MAX_VALUE,
+                                    )
+                                )
+                                layout(placeable.height, placeable.width) {
+                                    placeable.placeWithLayer(
+                                        x = (placeable.height - placeable.width) / 2 + 6.dp.roundToPx(),
+                                        y = (placeable.width - placeable.height) / 2,
+                                    ) {
+                                        rotationZ = 90f
+                                    }
+                                }
+                            },
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 22.dp, end = 22.dp, top = 28.dp, bottom = 32.dp),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Alarm,
-                                contentDescription = "Alarm ringing",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(32.dp),
+                        Text(
+                            text = "Alarm ringing",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 16.sp,
+                                lineHeight = 20.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            ),
+                            color = cs.onPrimary,
+                            modifier = Modifier.semantics { heading() },
+                        )
+
+                        Spacer(modifier = Modifier.weight(1f))
+
+                        // Time and reminder title kept clear of the right-edge wordmark
+                        Text(
+                            text = TimeFormatters.formatTime(dueMs),
+                            style = MaterialTheme.typography.displayLarge.copy(
+                                fontSize = 96.sp,
+                                lineHeight = 98.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = (-2.88).sp,
+                            ),
+                            color = cs.onPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(end = 96.dp),
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontSize = 36.sp,
+                                lineHeight = 40.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = (-0.72).sp,
+                            ),
+                            color = cs.onPrimary,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(end = 16.dp),
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Text(
+                            text = statusSubtitle,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 15.sp,
+                                lineHeight = 19.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = cs.onPrimary,
+                        )
+
+                        if (readingAloud && spokenPreview.isNotBlank() && spokenPreview != title) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "\"${spokenPreview.take(120)}\"",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onPrimary.copy(alpha = 0.85f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    }
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = TimeFormatters.formatTime(dueMs),
-                        style = MaxMonoTimer,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center,
-                    )
-                    if (activeMode == NotificationAlertMode.SPEAK || activeMode == NotificationAlertMode.SOUND_AND_SPEAK) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Reading aloud: \"${spokenPreview.take(120)}\"",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
 
-                    Spacer(modifier = Modifier.height(28.dp))
+                        Spacer(modifier = Modifier.height(40.dp))
 
-                    // Re-listen to the originating idea clip (Invariant I3: handles deleted note cleanly)
-                    if (actionItem?.sourceNoteId != null) {
-                        MaxCard(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        ) {
-                            if (sourceNoteDeleted || !hasClip) {
-                                Text(
-                                    text = "Original deleted",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = "The source voice note was removed, but your alarm kept working reliably.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            } else {
+                        if (showChallenge) {
+                            val challenge = actionItem?.dismissChallenge ?: DismissChallenge.TAP
+                            DismissChallengeCard(
+                                challenge = challenge,
+                                onPassed = { completeAlarm() },
+                                onCancel = { showChallenge = false },
+                            )
+                        } else {
+                            if (hasClip && linkedNote != null) {
                                 val note = linkedNote!!
                                 val start = actionItem?.sourceStartMs ?: 0L
                                 val end = actionItem?.sourceEndMs?.takeIf { it > start }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                OutlinedButton(
+                                    onClick = {
+                                        if (isPlayingClip) {
+                                            AudioPlaybackService.stop(ctx)
+                                            AlarmRingtoneController.resumeAfterClip(ctx)
+                                        } else {
+                                            AlarmRingtoneController.pauseForClip()
+                                            AudioPlaybackService.play(
+                                                context = ctx,
+                                                noteId = note.id,
+                                                audioPath = note.audioPath,
+                                                title = note.title,
+                                                startMs = start,
+                                                endMs = end,
+                                            )
+                                        }
+                                    },
+                                    shape = buttonShape,
+                                    border = BorderStroke(2.dp, cs.onPrimary),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = Color.Transparent,
+                                        contentColor = cs.onPrimary,
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(56.dp)
+                                        .testTag("alarm_hear_idea_button"),
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Source Idea",
-                                            style = MaxMonoLabel,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                        Text(
-                                            text = note.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    OutlinedButton(
-                                        onClick = {
-                                            if (isPlayingClip) {
-                                                AudioPlaybackService.stop(ctx)
-                                                AlarmRingtoneController.resumeAfterClip(ctx)
-                                            } else {
-                                                AlarmRingtoneController.pauseForClip()
-                                                AudioPlaybackService.play(
-                                                    context = ctx,
-                                                    noteId = note.id,
-                                                    audioPath = note.audioPath,
-                                                    title = note.title,
-                                                    startMs = start,
-                                                    endMs = end,
-                                                )
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("alarm_hear_idea_button"),
-                                    ) {
+                                    if (isPlayingClip) {
                                         Icon(
-                                            imageVector = if (isPlayingClip) Icons.Rounded.Stop else Icons.Rounded.GraphicEq,
-                                            contentDescription = null,
+                                            imageVector = Icons.Rounded.Stop,
+                                            contentDescription = "Stop clip",
                                             modifier = Modifier.size(18.dp),
                                         )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(if (isPlayingClip) "Stop clip" else "Hear the idea")
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Stop clip",
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.GraphicEq,
+                                            contentDescription = "Hear the idea",
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Hear the idea",
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                        )
                                     }
                                 }
+                                Spacer(modifier = Modifier.height(12.dp))
                             }
-                        }
-                    }
 
-                    Spacer(modifier = Modifier.weight(1f))
+                            Button(
+                                onClick = {
+                                    val ch = actionItem?.dismissChallenge ?: DismissChallenge.TAP
+                                    if (ch == DismissChallenge.TAP) completeAlarm()
+                                    else showChallenge = true
+                                },
+                                shape = buttonShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = cs.onPrimary,
+                                    contentColor = cs.onSurface,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(64.dp)
+                                    .testTag("alarm_done_button"),
+                            ) {
+                                Text(
+                                    text = "Done",
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                )
+                            }
 
-                    if (showChallenge) {
-                        val challenge = actionItem?.dismissChallenge ?: DismissChallenge.TAP
-                        DismissChallengeCard(
-                            challenge = challenge,
-                            onPassed = { completeAlarm() },
-                            onCancel = { showChallenge = false },
-                        )
-                    } else {
-                        Button(
-                            onClick = {
-                                val ch = actionItem?.dismissChallenge ?: DismissChallenge.TAP
-                                if (ch == DismissChallenge.TAP) completeAlarm()
-                                else showChallenge = true
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp)
-                                .testTag("alarm_done_button"),
-                        ) {
-                            Icon(imageVector = Icons.Rounded.Check, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Done")
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedButton(
-                            onClick = { snoozeAlarm() },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .testTag("alarm_snooze_button"),
-                        ) {
-                            Icon(imageVector = Icons.Rounded.Snooze, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Snooze 10 minutes")
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            TextButton(
+                                onClick = { snoozeAlarm() },
+                                shape = buttonShape,
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = cs.onPrimary,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("alarm_snooze_button"),
+                            ) {
+                                Text(
+                                    text = "Snooze 10 minutes",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
@@ -368,6 +458,7 @@ private fun DismissChallengeCard(
     onPassed: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     var input by remember { mutableStateOf("") }
     val (a, b) = remember { 7 to 6 }
     val prompt = when (challenge) {
@@ -381,44 +472,71 @@ private fun DismissChallengeCard(
         DismissChallenge.TAP -> true
     }
 
-    MaxCard(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "Dismiss check",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = prompt,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        OutlinedTextField(
-            value = input,
-            onValueChange = { input = it },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("alarm_challenge_input"),
-            label = { Text("Your answer") },
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(
-                onClick = onCancel,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("Back")
-            }
-            Button(
-                onClick = onPassed,
-                enabled = valid,
+    Surface(
+        shape = RoundedCornerShape(4.dp),
+        color = cs.onPrimary,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Text(
+                text = "Dismiss check",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = cs.onSurface,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = prompt,
+                style = MaterialTheme.typography.bodyMedium,
+                color = cs.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                singleLine = true,
+                shape = RoundedCornerShape(4.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = cs.primary,
+                    unfocusedBorderColor = cs.outline,
+                    focusedTextColor = cs.onSurface,
+                    unfocusedTextColor = cs.onSurface,
+                    focusedLabelColor = cs.primary,
+                    unfocusedLabelColor = cs.onSurfaceVariant,
+                    cursorColor = cs.primary,
+                ),
                 modifier = Modifier
-                    .weight(1f)
-                    .testTag("alarm_challenge_confirm"),
-            ) {
-                Text("Confirm Done")
+                    .fillMaxWidth()
+                    .testTag("alarm_challenge_input"),
+                label = { Text("Your answer") },
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(
+                    onClick = onCancel,
+                    shape = RoundedCornerShape(4.dp),
+                    border = BorderStroke(1.dp, cs.outline),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.onSurface),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                ) {
+                    Text("Back")
+                }
+                Button(
+                    onClick = onPassed,
+                    enabled = valid,
+                    shape = RoundedCornerShape(4.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = cs.primary,
+                        contentColor = cs.onPrimary,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("alarm_challenge_confirm"),
+                ) {
+                    Text("Confirm Done")
+                }
             }
         }
     }

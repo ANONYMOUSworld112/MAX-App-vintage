@@ -45,11 +45,11 @@ enum class NotificationAlertMode(val label: String) {
 
 data class MaxUserPreferences(
     val onboardingCompleted: Boolean = false,
-    val ageConfirmed18Plus: Boolean = false,
     val aiProcessingEnabled: Boolean = true,
     val persistentCaptureNotification: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val themePaletteId: String = MaxColorPalette.DEFAULT.id,
+    val autoPersonalityAccent: Boolean = true,
     val morningBriefingHour: Int = 8,
     val morningBriefingMinute: Int = 0,
     val eveningShutdownHour: Int = 21,
@@ -85,11 +85,11 @@ data class MaxUserPreferences(
 class MaxPreferencesRepository(private val context: Context) {
     private object Keys {
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
-        val AGE_CONFIRMED = booleanPreferencesKey("age_confirmed_18_plus")
         val AI_ENABLED = booleanPreferencesKey("ai_processing_enabled")
         val PERSISTENT_NOTIF = booleanPreferencesKey("persistent_capture_notif")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val THEME_PALETTE_ID = stringPreferencesKey("theme_palette_id")
+        val AUTO_PERSONALITY_ACCENT = booleanPreferencesKey("auto_personality_accent")
         val MORNING_HOUR = intPreferencesKey("morning_hour")
         val MORNING_MINUTE = intPreferencesKey("morning_minute")
         val EVENING_HOUR = intPreferencesKey("evening_hour")
@@ -149,11 +149,11 @@ class MaxPreferencesRepository(private val context: Context) {
 
         MaxUserPreferences(
             onboardingCompleted = prefs[Keys.ONBOARDING_DONE] ?: false,
-            ageConfirmed18Plus = prefs[Keys.AGE_CONFIRMED] ?: false,
             aiProcessingEnabled = prefs[Keys.AI_ENABLED] ?: true,
             persistentCaptureNotification = prefs[Keys.PERSISTENT_NOTIF] ?: false,
             themeMode = themeMode,
             themePaletteId = themePaletteId,
+            autoPersonalityAccent = prefs[Keys.AUTO_PERSONALITY_ACCENT] ?: true,
             morningBriefingHour = prefs[Keys.MORNING_HOUR] ?: 8,
             morningBriefingMinute = prefs[Keys.MORNING_MINUTE] ?: 0,
             eveningShutdownHour = prefs[Keys.EVENING_HOUR] ?: 21,
@@ -188,12 +188,11 @@ class MaxPreferencesRepository(private val context: Context) {
 
     suspend fun getSnapshot(): MaxUserPreferences = preferencesFlow.first()
 
-    suspend fun completeOnboarding(ageConfirmed: Boolean, aiEnabled: Boolean, oemDone: Boolean) {
+    suspend fun completeOnboarding(aiEnabled: Boolean, oemDone: Boolean) {
         context.maxDataStore.edit { prefs ->
-            prefs[Keys.AGE_CONFIRMED] = ageConfirmed
             prefs[Keys.AI_ENABLED] = aiEnabled
             prefs[Keys.OEM_WIZARD_DONE] = oemDone
-            prefs[Keys.ONBOARDING_DONE] = ageConfirmed
+            prefs[Keys.ONBOARDING_DONE] = true
         }
     }
 
@@ -204,6 +203,10 @@ class MaxPreferencesRepository(private val context: Context) {
     suspend fun setThemePaletteId(paletteId: String) {
         val valid = MaxColorPalette.fromId(paletteId)
         context.maxDataStore.edit { it[Keys.THEME_PALETTE_ID] = valid.id }
+    }
+
+    suspend fun setAutoPersonalityAccent(enabled: Boolean) {
+        context.maxDataStore.edit { it[Keys.AUTO_PERSONALITY_ACCENT] = enabled }
     }
 
     suspend fun setAiProcessingEnabled(enabled: Boolean) {

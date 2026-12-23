@@ -121,7 +121,15 @@ class QuickCaptureActivity : ComponentActivity() {
                 else -> androidx.compose.foundation.isSystemInDarkTheme()
             }
 
-            MaxTheme(darkTheme = isDark) {
+            val activePalette = prefs?.let { p ->
+                if (p.autoPersonalityAccent) {
+                    com.example.ui.theme.MaxColorPalette.forProfile(p.activeProfileId, p.themePaletteId)
+                } else {
+                    com.example.ui.theme.MaxColorPalette.fromId(p.themePaletteId)
+                }
+            } ?: com.example.ui.theme.MaxColorPalette.DEFAULT
+
+            MaxTheme(darkTheme = isDark, palette = activePalette) {
                 QuickCaptureScreen(
                     launchRoute = launchRoute,
                     needsMicPermission = pendingAutoStart.value && !RecordingForegroundService.sessionState.value.isActive,
@@ -216,9 +224,13 @@ private fun QuickCaptureScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Surface(
-                shape = RoundedCornerShape(999.dp),
+                shape = MaterialTheme.shapes.small,
                 color = if (session.isActive && !session.isPaused) semantics.recording.copy(alpha = 0.14f)
-                else MaterialTheme.colorScheme.surfaceContainer,
+                else MaterialTheme.colorScheme.background,
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (session.isActive && !session.isPaused) semantics.recording else semantics.border,
+                ),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -298,15 +310,18 @@ private fun QuickCaptureScreen(
                 ) {
                     OutlinedButton(
                         onClick = { onAddReminder(savedId) },
+                        shape = MaterialTheme.shapes.small,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface),
                         modifier = Modifier
                             .weight(1f)
                             .height(52.dp)
                             .testTag("capture_add_reminder_button"),
                     ) {
-                        Text("Add reminder")
+                        Text("Add reminder", color = MaterialTheme.colorScheme.onSurface)
                     }
                     Button(
                         onClick = { onOpenNote(savedId) },
+                        shape = MaterialTheme.shapes.small,
                         modifier = Modifier
                             .weight(1f)
                             .height(52.dp)
@@ -500,6 +515,11 @@ private fun QuickCaptureScreen(
             OutlinedButton(
                 onClick = onBookmark,
                 enabled = session.isActive && !session.isPaused,
+                shape = MaterialTheme.shapes.small,
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (session.isActive && !session.isPaused) MaterialTheme.colorScheme.onSurface else semantics.border,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -508,10 +528,14 @@ private fun QuickCaptureScreen(
                 Icon(
                     imageVector = Icons.Rounded.BookmarkAdd,
                     contentDescription = null,
+                    tint = if (session.isActive && !session.isPaused) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Bookmark this moment")
+                Text(
+                    "Bookmark this moment",
+                    color = if (session.isActive && !session.isPaused) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

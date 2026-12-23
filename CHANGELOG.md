@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.0 (2026-12-21)
+- Redesigned MAX to an editorial **matte carbon (`#111110`) & burnt vermilion (`#E55A2B`)** visual system with bone-white (`#F2EFEA`) primary ink, warm stone (`#9E9B95`) secondary ink, hairline `#2B2A27` horizontal dividers, sage-mint (`#A4B8AF`) summary tint on Voice Note Detail, crisp rectangular `4dp–6dp` buttons/chips, flat bottom navigation bar/rail, and a circular `#E55A2B` voice capture FAB.
+- Switched default palette to **Carbon Vermilion (`CARBON_ORANGE`)** and updated the Home, Idea Vault, Voice Note Detail, Ask MAX (plus Chat composer), Actions, Calendar (Monday-first grid), full-screen Alarm (full-bleed vermilion with vertical `MAX` wordmark), and home screen widget drawables to match the editorial mockups.
+- Removed the blocking 18+ age gate so users can enter and continue working directly via streamlined onboarding.
+- Updated `ThemeSystemTest.kt` for the Carbon Vermilion default and matte carbon dark base tokens (with WCAG AA contrast verification across all 10 palettes).
+
 ## v1.3.0 (2026-12-20)
 - Added background foreground `FocusTimerService` (`specialUse` subtype) with lock-screen playback-style notification controls (`Pause`/`Resume`, `Skip`, `Stop`), wall-clock anchored countdown, Pomodoro work/break cycles (long break every 4 cycles), auto-persistence to Room on completion, and custom sound / Android TTS phase alerts.
 - Added **Focus & Pomodoro** settings (editable daily focus goal, Pomodoro toggle, short & long break lengths) synced to `WeeklyProgressCard` and `FocusScreen`.

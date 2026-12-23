@@ -82,6 +82,7 @@ fun MaxNavigationBar(
         NavigationBar(
             containerColor = MaterialTheme.colorScheme.surface,
             tonalElevation = 0.dp,
+            modifier = Modifier.height(72.dp),
         ) {
             items.forEach { item ->
                 val isSelected = selectedRoute == item.route
@@ -98,7 +99,9 @@ fun MaxNavigationBar(
                     label = {
                         Text(
                             text = item.label,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                            ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -107,7 +110,7 @@ fun MaxNavigationBar(
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.primary,
                         selectedTextColor = MaterialTheme.colorScheme.primary,
-                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        indicatorColor = Color.Transparent,
                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
@@ -156,7 +159,7 @@ fun MaxNavigationRail(
                     colors = NavigationRailItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.primary,
                         selectedTextColor = MaterialTheme.colorScheme.primary,
-                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        indicatorColor = Color.Transparent,
                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
@@ -183,7 +186,7 @@ fun MaxBottomSheet(
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
     ) {
         Column(
             modifier = Modifier
@@ -221,7 +224,7 @@ fun MaxDialog(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = MaterialTheme.shapes.medium,
     )
 }
 
@@ -248,11 +251,11 @@ fun MaxPaletteCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
+            .clip(MaterialTheme.shapes.small)
             .semantics { selected = isSelected }
             .clickable(role = Role.RadioButton, onClick = onClick)
             .testTag("palette_card_${palette.id}"),
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.small,
         color = containerColor,
         border = BorderStroke(if (isSelected) 2.dp else 1.dp, borderColor),
     ) {
@@ -263,7 +266,7 @@ fun MaxPaletteCard(
             // Mini UI preview strip using the candidate palette's real tokens
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(4.dp),
                 color = previewScheme.background,
                 border = BorderStroke(1.dp, previewScheme.outlineVariant),
             ) {
@@ -379,7 +382,7 @@ fun MaxThemePreview(
             modifier = modifier
                 .fillMaxWidth()
                 .testTag("theme_live_preview"),
-            shape = MaterialTheme.shapes.extraLarge,
+            shape = MaterialTheme.shapes.small,
             color = cs.background,
             border = BorderStroke(1.dp, sem.border),
         ) {

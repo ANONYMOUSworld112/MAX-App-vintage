@@ -119,10 +119,20 @@ fun SettingsScreen(
     onPomodoroEnabledChange: (Boolean) -> Unit = {},
     onPomodoroBreakLengthsChange: (shortMin: Int, longMin: Int) -> Unit = { _, _ -> },
     onBiometricAppLockChange: (Boolean) -> Unit = {},
+    onAutoPersonalityAccentChange: (Boolean) -> Unit = {},
+    suggestedBackupFileName: String = "max_backup.json",
+    backupStatusText: String? = null,
+    isBackupBusy: Boolean = false,
+    onExportBackup: (Uri) -> Unit = {},
+    onImportBackup: (Uri) -> Unit = {},
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val activePalette = MaxColorPalette.fromId(prefs.themePaletteId)
+    val activePalette = if (prefs.autoPersonalityAccent) {
+        MaxColorPalette.forProfile(prefs.activeProfileId, prefs.themePaletteId)
+    } else {
+        MaxColorPalette.fromId(prefs.themePaletteId)
+    }
     val context = LocalContext.current
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val oem = remember { DeviceManufacturerHelper.getGuidance() }
@@ -131,6 +141,19 @@ fun SettingsScreen(
     var previewText by remember { mutableStateOf("Time for your MAX reminder.") }
     var isPreviewPlaying by remember { mutableStateOf(false) }
     val semantics = MaxThemeDefaults.semanticColors
+    val cs = MaterialTheme.colorScheme
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) onExportBackup(uri)
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onImportBackup(uri)
+    }
 
     val ringtonePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -194,25 +217,51 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 720.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 104.dp),
+            contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 28.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "settings_title") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "Settings",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    if (onBack != null) {
-                        OutlinedButton(onClick = onBack, modifier = Modifier.testTag("settings_back_button")) {
-                            Text("Done")
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Settings",
+                            style = MaterialTheme.typography.displayMedium.copy(
+                                fontSize = androidx.compose.ui.unit.TextUnit(40f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                lineHeight = androidx.compose.ui.unit.TextUnit(41f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                letterSpacing = androidx.compose.ui.unit.TextUnit(-1.2f, androidx.compose.ui.unit.TextUnitType.Sp),
+                            ),
+                            color = cs.onSurface,
+                        )
+                        if (onBack != null) {
+                            androidx.compose.material3.Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = cs.background,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, cs.onSurface),
+                                onClick = onBack,
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("settings_back_button"),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                ) {
+                                    Text(
+                                        text = "Done",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = cs.onSurface,
+                                    )
+                                }
+                            }
                         }
                     }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    androidx.compose.material3.HorizontalDivider(thickness = 1.dp, color = cs.onSurface)
                 }
             }
 
@@ -234,7 +283,7 @@ fun SettingsScreen(
                             Column {
                                 Text("Theme & accent palette", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    text = "${activePalette.displayName} · ${prefs.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                                    text = "${activePalette.displayName}${if (prefs.autoPersonalityAccent) " · Auto" else ""} · ${prefs.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }}",
                                     style = MaxMonoLabel,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -937,14 +986,57 @@ fun SettingsScreen(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Recordings stay in app-private storage (.nomedia protected). Memories are isolated per profile and protected by Android Keystore AES-256-GCM encryption. 18+ age gate confirmed: ${if (prefs.ageConfirmed18Plus) "Yes" else "No"}.",
+                        text = "Recordings stay in app-private storage (.nomedia protected). Memories are isolated per profile and protected by Android Keystore AES-256-GCM encryption.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
-            item(key = "sec_storage") { SettingsGroupLabel("STORAGE") }
+            item(key = "sec_storage") { SettingsGroupLabel("BACKUP & STORAGE") }
+            item(key = "backup_card") {
+                MaxCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.Storage, null, tint = cs.primary)
+                            Text("Local backup & restore", style = MaterialTheme.typography.titleMedium)
+                        }
+                        Text(
+                            text = "Export all notes, transcripts, tasks, memories, study cards, clients, and focus logs to a local JSON file, or restore anytime with zero permissions.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            MaxPrimaryButton(
+                                text = if (isBackupBusy) "Working…" else "Export JSON",
+                                enabled = !isBackupBusy,
+                                onClick = { exportBackupLauncher.launch(suggestedBackupFileName) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_export_backup"),
+                            )
+                            MaxSecondaryButton(
+                                text = "Restore",
+                                enabled = !isBackupBusy,
+                                onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_import_backup"),
+                            )
+                        }
+                        if (!backupStatusText.isNullOrBlank()) {
+                            Text(
+                                text = backupStatusText,
+                                style = MaxMonoLabel,
+                                color = cs.primary,
+                            )
+                        }
+                    }
+                }
+            }
             item(key = "storage_card") {
                 MaxCard {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

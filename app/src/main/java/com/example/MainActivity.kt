@@ -55,7 +55,11 @@ class MainActivity : FragmentActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
             }
-            val palette = MaxColorPalette.fromId(prefs.themePaletteId)
+            val palette = if (prefs.autoPersonalityAccent) {
+                MaxColorPalette.forProfile(prefs.activeProfileId, prefs.themePaletteId)
+            } else {
+                MaxColorPalette.fromId(prefs.themePaletteId)
+            }
 
             LaunchedEffect(darkTheme) {
                 val barStyle = if (darkTheme) {
